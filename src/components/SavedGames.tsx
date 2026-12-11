@@ -156,7 +156,9 @@ export function SavedGames({
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [editContest, setEditContest] = useState<Record<string, string>>({})
   const [showPerf, setShowPerf] = useState(false)
-  const [showBank, setShowBank] = useState(true)
+  const [showBank, setShowBank] = useState(
+    () => typeof window === 'undefined' || !window.matchMedia('(max-width: 720px)').matches,
+  )
   const fileRef = useRef<HTMLInputElement>(null)
 
   const groups = useMemo(() => buildGroups(games), [games])
@@ -552,10 +554,43 @@ export function SavedGames({
                             </button>
                           </div>
 
+                          <div className="saved-mobile-primary">
+                            <button
+                              type="button"
+                              className={`btn ${purchasedAll ? 'btn-secondary' : 'btn-primary'}`}
+                              onClick={() =>
+                                onPurchase(
+                                  group.games.map((g) => g.id),
+                                  !purchasedAll,
+                                )
+                              }
+                            >
+                              {purchasedAll ? 'Comprado ✓' : '1. Marcar comprado'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={checking || group.contest == null}
+                              onClick={() => onCheckBatch(group.games, group.contest)}
+                            >
+                              2. Conferir
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={async () => {
+                                const ok = await copyText(formatGamesText(group.games))
+                                onNotify(ok ? 'Lote copiado' : 'Falha ao copiar')
+                              }}
+                            >
+                              Copiar
+                            </button>
+                          </div>
+
                           <div className="saved-batch-actions">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
+                              className="btn btn-secondary btn-sm desktop-only-action"
                               onClick={async () => {
                                 const ok = await copyText(formatGamesText(group.games))
                                 onNotify(ok ? 'Lote copiado' : 'Falha ao copiar')
@@ -572,7 +607,7 @@ export function SavedGames({
                             </button>
                             <button
                               type="button"
-                              className={`btn btn-sm ${purchasedAll ? 'btn-secondary' : 'btn-primary'}`}
+                              className={`btn btn-sm desktop-only-action ${purchasedAll ? 'btn-secondary' : 'btn-primary'}`}
                               onClick={() =>
                                 onPurchase(
                                   group.games.map((g) => g.id),
@@ -584,7 +619,7 @@ export function SavedGames({
                             </button>
                             <button
                               type="button"
-                              className="btn btn-primary btn-sm"
+                              className="btn btn-primary btn-sm desktop-only-action"
                               disabled={checking || group.contest == null}
                               onClick={() => onCheckBatch(group.games, group.contest)}
                               title="Confere só no concurso marcado neste grupo"

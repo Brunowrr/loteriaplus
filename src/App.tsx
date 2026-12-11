@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { LoginScreen } from './components/LoginScreen'
+import { PwaHint } from './components/PwaHint'
 import { DrawAnimation } from './components/DrawAnimation'
 import { FiltersPanel } from './components/FiltersPanel'
 import { HotNumbers } from './components/HotNumbers'
@@ -60,8 +61,16 @@ export default function App() {
   const [lotteryId, setLotteryId] = useState<LotteryId>('megasena')
   const [filters, setFilters] = useState(() => defaultFilters('megasena'))
   const [tab, setTab] = useState<Tab>('gerar')
-  const [gerarMode, setGerarMode] = useState<GerarMode>('manual')
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 720px)').matches : false,
+  )
+  const [gerarMode, setGerarMode] = useState<GerarMode>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 720px)').matches
+      ? 'auto'
+      : 'manual',
+  )
   const [filtersExpanded, setFiltersExpanded] = useState(false)
+  const [mobileExtrasOpen, setMobileExtrasOpen] = useState(false)
   const [contest, setContest] = useState<ContestResult | null>(null)
   const [history, setHistory] = useState<ContestResult[]>([])
   const [frequencies, setFrequencies] = useState<FrequencyStat[]>([])
@@ -95,6 +104,14 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg)
     window.setTimeout(() => setToast(null), 2800)
+  }, [])
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 720px)')
+    const apply = () => setIsMobile(mq.matches)
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
   }, [])
 
   /** Lembrete leve da agenda (horário local + permissão de notificação). */
@@ -873,7 +890,12 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell" style={themeStyle as CSSProperties} data-lottery={lotteryId}>
+    <div
+      className={`app-shell ${isMobile ? 'is-mobile' : ''}`}
+      style={themeStyle as CSSProperties}
+      data-lottery={lotteryId}
+    >
+      {isMobile && <PwaHint />}
       <header className="topbar">
         <div className="brand">
           <img
@@ -921,11 +943,24 @@ export default function App() {
 
       {tab === 'gerar' && (
         <div className={`gerar-wrap mode-${gerarMode} ${lotteryId === 'lotomania' ? 'gerar-mania' : ''}`}>
+          {isMobile && gerarMode === 'auto' && (
+            <div className="quick-play-banner">
+              <div>
+                <strong>Jogar rápido</strong>
+                <p>
+                  {config.shortName || config.name}
+                  {contest ? ` · concurso ${nextContestNumber(contest)}` : ''} · ajuste o valor e
+                  gere o lote
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="gerar-mode-bar" role="tablist" aria-label="Modo de geração">
             {(
               [
-                ['manual', 'Manual'],
-                ['auto', 'Automático'],
+                ['auto', 'Rápido'],
+                ['manual', 'Volante'],
                 ['advanced', 'Avançado'],
               ] as const
             ).map(([id, label]) => (
@@ -956,10 +991,10 @@ export default function App() {
                           <LotteryLogo id={config.id} name={config.name} />
                         </span>
                       </h2>
-                      <p>
+                      <p className="volante-subtitle">
                         {gerarMode === 'advanced'
                           ? 'Volante + filtros completos'
-                          : 'Volante · quentes no grid · sorteie'}
+                          : 'Toque nas bolas e sorteie'}
                       </p>
                     </div>
                   </div>
@@ -1069,66 +1104,132 @@ export default function App() {
               )}
             </div>
 
-            <div className="stack">
-              <DrawAnimation
-                config={config}
-                game={preview}
-                games={pendingGames}
-                animating={animating}
-                pendingCount={pendingGames.length}
-                onDone={() => setAnimating(false)}
-                onConfirm={handleConfirmSave}
-                onDiscard={handleDiscardPending}
-                onRegenerate={handleGenerate}
-                onSelectGame={(g) => {
-                  setPreview(g)
-                  setAnimating(false)
-                }}
-              />
-
-              {gerarMode === 'advanced' && (
+            <div className={`stack side-stack ${isMobile && !pendingGames.length ? 'mobile-collapsed' : ''}`}>
+              {/* No mobile sem pendente: sorteio/odds ficam em "mais" */}
+              {isMobile && !pendingGames.length ? (
+                <details
+                  className="mobile-extras"
+                  open={mobileExtrasOpen}
+                  onToggle={(e) => setMobileExtrasOpen((e.target as HTMLDetailsElement).open)}
+                >
+                  <summary>Mais opções (sorteio, odds, quentes)</summary>
+                  <div className="mobile-extras-body">
+                    <DrawAnimation
+                      config={config}
+                      game={preview}
+                      games={pendingGames}
+                      animating={animating}
+                      pendingCount={pendingGames.length}
+                      onDone={() => setAnimating(false)}
+                      onConfirm={handleConfirmSave}
+                      onDiscard={handleDiscardPending}
+                      onRegenerate={handleGenerate}
+                      onSelectGame={(g) => {
+                        setPreview(g)
+                        setAnimating(false)
+                      }}
+                    />
+                    {(gerarMode === 'advanced' || gerarMode === 'manual') && (
+                      <OddsCard
+                        key={`odds-m-${lotteryId}`}
+                        lotteryId={lotteryId}
+                        games={oddsGames}
+                        pick={filters.quantity}
+                        gamesCount={filters.gamesCount}
+                        onOptimizeStrategy={handleOptimizeStrategy}
+                        onAddGames={handleAddGamesSameCartela}
+                      />
+                    )}
+                    {gerarMode === 'advanced' && (
+                      <>
+                        <PrizeBoostPanel
+                          key={`boost-m-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          filters={filters}
+                          games={oddsGames}
+                          history={history}
+                          onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+                          onApplyBudget={handleApplyBudget}
+                          onGenerateBoosted={handleGenerateBoosted}
+                        />
+                        <HotNumbers
+                          config={config}
+                          frequencies={frequencies}
+                          filters={filters}
+                          loading={loadingApi}
+                          onPick={pickNumberSimple}
+                          onPickMany={pickManyNumbers}
+                          onClearPool={clearSelection}
+                        />
+                      </>
+                    )}
+                  </div>
+                </details>
+              ) : (
                 <>
-                  <OddsCard
-                    key={`odds-${lotteryId}`}
-                    lotteryId={lotteryId}
-                    games={pendingGames.length ? pendingGames : oddsGames}
-                    pick={filters.quantity}
-                    gamesCount={filters.gamesCount}
-                    onOptimizeStrategy={handleOptimizeStrategy}
-                    onAddGames={handleAddGamesSameCartela}
-                  />
-                  <PrizeBoostPanel
-                    key={`boost-${lotteryId}`}
-                    lotteryId={lotteryId}
-                    filters={filters}
-                    games={pendingGames.length ? pendingGames : oddsGames}
-                    history={history}
-                    onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-                    onApplyBudget={handleApplyBudget}
-                    onGenerateBoosted={handleGenerateBoosted}
-                  />
-                  <HotNumbers
+                  <DrawAnimation
                     config={config}
-                    frequencies={frequencies}
-                    filters={filters}
-                    loading={loadingApi}
-                    onPick={pickNumberSimple}
-                    onPickMany={pickManyNumbers}
-                    onClearPool={clearSelection}
+                    game={preview}
+                    games={pendingGames}
+                    animating={animating}
+                    pendingCount={pendingGames.length}
+                    onDone={() => setAnimating(false)}
+                    onConfirm={handleConfirmSave}
+                    onDiscard={handleDiscardPending}
+                    onRegenerate={handleGenerate}
+                    onSelectGame={(g) => {
+                      setPreview(g)
+                      setAnimating(false)
+                    }}
                   />
-                </>
-              )}
 
-              {gerarMode === 'manual' && (pendingGames.length > 0 || oddsGames.length > 0) && (
-                <OddsCard
-                  key={`odds-manual-${lotteryId}`}
-                  lotteryId={lotteryId}
-                  games={pendingGames.length ? pendingGames : oddsGames}
-                  pick={filters.quantity}
-                  gamesCount={filters.gamesCount}
-                  onOptimizeStrategy={handleOptimizeStrategy}
-                  onAddGames={handleAddGamesSameCartela}
-                />
+                  {gerarMode === 'advanced' && (
+                    <>
+                      <OddsCard
+                        key={`odds-${lotteryId}`}
+                        lotteryId={lotteryId}
+                        games={pendingGames.length ? pendingGames : oddsGames}
+                        pick={filters.quantity}
+                        gamesCount={filters.gamesCount}
+                        onOptimizeStrategy={handleOptimizeStrategy}
+                        onAddGames={handleAddGamesSameCartela}
+                      />
+                      <PrizeBoostPanel
+                        key={`boost-${lotteryId}`}
+                        lotteryId={lotteryId}
+                        filters={filters}
+                        games={pendingGames.length ? pendingGames : oddsGames}
+                        history={history}
+                        onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+                        onApplyBudget={handleApplyBudget}
+                        onGenerateBoosted={handleGenerateBoosted}
+                      />
+                      {!isMobile && (
+                        <HotNumbers
+                          config={config}
+                          frequencies={frequencies}
+                          filters={filters}
+                          loading={loadingApi}
+                          onPick={pickNumberSimple}
+                          onPickMany={pickManyNumbers}
+                          onClearPool={clearSelection}
+                        />
+                      )}
+                    </>
+                  )}
+
+                  {gerarMode === 'manual' && (pendingGames.length > 0 || oddsGames.length > 0) && (
+                    <OddsCard
+                      key={`odds-manual-${lotteryId}`}
+                      lotteryId={lotteryId}
+                      games={pendingGames.length ? pendingGames : oddsGames}
+                      pick={filters.quantity}
+                      gamesCount={filters.gamesCount}
+                      onOptimizeStrategy={handleOptimizeStrategy}
+                      onAddGames={handleAddGamesSameCartela}
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>

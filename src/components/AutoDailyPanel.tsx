@@ -202,7 +202,8 @@ export function AutoDailyPanel({
         </p>
       )}
 
-      <div className="agenda-box">
+      <details className="agenda-box">
+        <summary className="agenda-summary">Agenda e lembrete</summary>
         <div className="agenda-row">
           <label>
             Lembrete
@@ -247,7 +248,7 @@ export function AutoDailyPanel({
               ))}
           </ul>
         )}
-      </div>
+      </details>
     </div>
   )
 }

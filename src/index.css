@@ -3881,8 +3881,37 @@ a {
   }
 }
 
-/* ——— Mobile app shell ——— */
+/* ——— Mobile helpers (desktop default) ——— */
+.lottery-select-wrap {
+  display: none;
+}
+
+.saved-mobile-primary {
+  display: none;
+}
+
 .mobile-bottom-nav {
+  display: none;
+}
+
+.quick-play-banner {
+  display: none;
+}
+
+.pwa-hint {
+  display: none;
+}
+
+.agenda-summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 8px;
+  list-style: none;
+}
+
+.agenda-summary::-webkit-details-marker {
   display: none;
 }
 
@@ -4084,6 +4113,135 @@ a {
 
   .odds-grid {
     grid-template-columns: 1fr;
+  }
+
+  .lottery-select-wrap {
+    display: block;
+    margin-bottom: 10px;
+  }
+
+  .lottery-select {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--chip, var(--accent)) 55%, var(--line));
+    background: color-mix(in srgb, var(--chip, var(--accent)) 14%, rgba(0, 0, 0, 0.35));
+    color: #fff;
+    font-family: var(--display);
+    font-size: 1.05rem;
+    font-weight: 700;
+    padding: 0 14px;
+  }
+
+  .lottery-rail {
+    display: none;
+  }
+
+  .quick-play-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .quick-play-banner strong {
+    display: block;
+    font-size: 0.95rem;
+  }
+
+  .quick-play-banner p {
+    margin: 2px 0 0;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .volante-subtitle,
+  .is-mobile .lottery-title {
+    display: none;
+  }
+
+  .is-mobile .section-head p {
+    display: none;
+  }
+
+  .volante-hot-strip {
+    display: none;
+  }
+
+  .number-grid {
+    grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+    gap: 8px;
+  }
+
+  .mobile-extras {
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.2);
+    padding: 4px 10px 10px;
+  }
+
+  .mobile-extras > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .mobile-extras-body {
+    display: grid;
+    gap: 12px;
+    padding-top: 8px;
+  }
+
+  .saved-mobile-primary {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .saved-mobile-primary .btn {
+    min-height: 48px;
+    font-size: 0.95rem;
+  }
+
+  .desktop-only-action {
+    display: none !important;
+  }
+
+  .saved-batch-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .pwa-hint {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .pwa-hint p {
+    margin: 2px 0 0;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .pwa-hint-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
   }
 }
 
