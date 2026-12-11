@@ -80,7 +80,7 @@ export function LotteryLogo({ id, name }: { id: LotteryId; name: string }) {
   return (
     <img
       className="lottery-logo-img"
-      src={`/logos/${id}.svg`}
+      src={`${import.meta.env.BASE_URL}logos/${id}.svg`}
       alt={name}
       draggable={false}
     />
