@@ -887,13 +887,13 @@ export default function App() {
             <h1>
               Loteria<span>Plus</span>
             </h1>
-            <p>
+            <p className="brand-tagline">
               <span className="brand-chip">Sistema inteligente</span>
               das loterias brasileiras
             </p>
           </div>
         </div>
-        <nav className="nav-tabs" aria-label="Seções">
+        <nav className="nav-tabs nav-tabs-desktop" aria-label="Seções">
           <button type="button" className={tab === 'gerar' ? 'active' : ''} onClick={() => setTab('gerar')}>
             Gerar
           </button>
@@ -1191,6 +1191,52 @@ export default function App() {
       )}
 
       {toast && <div className="toast">{toast}</div>}
+
+      <nav className="mobile-bottom-nav" aria-label="Navegação principal">
+        <button
+          type="button"
+          className={tab === 'gerar' ? 'is-on' : ''}
+          onClick={() => setTab('gerar')}
+        >
+          <span className="mob-ico" aria-hidden>
+            ✦
+          </span>
+          Gerar
+        </button>
+        <button
+          type="button"
+          className={tab === 'meus' ? 'is-on' : ''}
+          onClick={() => setTab('meus')}
+        >
+          <span className="mob-ico" aria-hidden>
+            ▤
+          </span>
+          Jogos
+        </button>
+        <button
+          type="button"
+          className={tab === 'premios' ? 'is-on' : ''}
+          onClick={() => setTab('premios')}
+        >
+          <span className="mob-ico" aria-hidden>
+            ★
+          </span>
+          Prêmios
+        </button>
+        <button
+          type="button"
+          className="mob-sair"
+          onClick={() => {
+            authLogout()
+            setAuthed(false)
+          }}
+        >
+          <span className="mob-ico" aria-hidden>
+            ↩
+          </span>
+          Sair
+        </button>
+      </nav>
     </div>
   )
 }

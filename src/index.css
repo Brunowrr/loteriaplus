@@ -3881,6 +3881,212 @@ a {
   }
 }
 
+/* ——— Mobile app shell ——— */
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .app-shell {
+    width: 100%;
+    padding: 10px 12px calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .topbar {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    border-radius: 14px;
+    gap: 10px;
+  }
+
+  .brand {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .brand h1 {
+    font-size: 1.2rem;
+  }
+
+  .brand-tagline {
+    display: none;
+  }
+
+  .nav-tabs-desktop {
+    display: none;
+  }
+
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    gap: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: rgba(10, 16, 28, 0.94);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(16px);
+  }
+
+  .mobile-bottom-nav button {
+    display: grid;
+    gap: 2px;
+    place-items: center;
+    min-height: 52px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    font-family: var(--font);
+    border-radius: 12px;
+    padding: 6px 4px;
+  }
+
+  .mobile-bottom-nav button.is-on {
+    color: #fff;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .mobile-bottom-nav .mob-ico {
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .lottery-rail {
+    margin-bottom: 10px;
+    padding: 6px;
+    gap: 8px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lottery-chip {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    min-width: 72px;
+    min-height: 48px;
+    padding: 6px 8px;
+  }
+
+  .lottery-logo-img {
+    max-height: 28px;
+    width: auto;
+  }
+
+  .gerar-mode-bar {
+    margin-bottom: 10px;
+    gap: 6px;
+  }
+
+  .gerar-mode-chip {
+    min-height: 42px;
+    padding: 8px 10px;
+    font-size: 0.85rem;
+  }
+
+  .number-grid {
+    grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+    gap: 10px;
+  }
+
+  .decade-balls {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ball {
+    font-size: 0.95rem;
+    min-height: 48px;
+  }
+
+  .panel {
+    border-radius: 14px;
+  }
+
+  .section-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .section-head .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .section-head .actions .btn {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+
+  .saved-batch-actions,
+  .saved-game-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .saved-batch-actions .btn,
+  .saved-game-actions .btn {
+    min-height: 42px;
+    width: 100%;
+  }
+
+  .boost-budget-row,
+  .agenda-row,
+  .bank-edit {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .boost-budget-input,
+  .bank-edit input,
+  .agenda-row select {
+    width: 100%;
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    min-height: 44px;
+  }
+
+  .toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .login-screen {
+    padding: 16px 14px;
+    align-items: end;
+  }
+
+  .login-card {
+    width: 100%;
+    max-width: none;
+    border-radius: 18px 18px 0 0;
+    padding: 22px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .odds-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .nav-logout {
   margin-left: 4px;
   opacity: 0.75;
