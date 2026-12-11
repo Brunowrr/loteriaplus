@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/prepare-pages.mjs",
     "preview": "vite preview",
-    "deploy:pages": "npm run build && npx --yes gh-pages -d dist"
+    "deploy:pages": "npm run build && npx --yes gh-pages -d docs"
   },
   "dependencies": {
     "react": "^19.0.0",
