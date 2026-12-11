@@ -3916,8 +3916,8 @@ a {
     font-size: 1.2rem;
   }
 
-  .brand-tagline {
-    display: none;
+  .brand .brand-tagline {
+    display: none !important;
   }
 
   .nav-tabs-desktop {
