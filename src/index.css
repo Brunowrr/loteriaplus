@@ -3882,7 +3882,11 @@ a {
 }
 
 /* ——— Mobile helpers (desktop default) ——— */
-.lottery-select-wrap {
+.lottery-mobile-head {
+  display: none;
+}
+
+.lottery-chip-label {
   display: none;
 }
 
@@ -3993,27 +3997,6 @@ a {
     line-height: 1;
   }
 
-  .lottery-rail {
-    margin-bottom: 10px;
-    padding: 6px;
-    gap: 8px;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .lottery-chip {
-    flex: 0 0 auto;
-    scroll-snap-align: start;
-    min-width: 72px;
-    min-height: 48px;
-    padding: 6px 8px;
-  }
-
-  .lottery-logo-img {
-    max-height: 28px;
-    width: auto;
-  }
-
   .gerar-mode-bar {
     margin-bottom: 10px;
     gap: 6px;
@@ -4115,26 +4098,74 @@ a {
     grid-template-columns: 1fr;
   }
 
-  .lottery-select-wrap {
-    display: block;
+  .lottery-picker {
     margin-bottom: 10px;
   }
 
-  .lottery-select {
-    width: 100%;
-    min-height: 48px;
+  .lottery-mobile-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    padding: 8px 12px;
     border-radius: 14px;
-    border: 1px solid color-mix(in srgb, var(--chip, var(--accent)) 55%, var(--line));
-    background: color-mix(in srgb, var(--chip, var(--accent)) 14%, rgba(0, 0, 0, 0.35));
-    color: #fff;
+    border: 1px solid color-mix(in srgb, var(--chip, var(--accent)) 50%, var(--line));
+    background: color-mix(in srgb, var(--chip, var(--accent)) 14%, rgba(0, 0, 0, 0.28));
+  }
+
+  .lottery-mobile-head .lottery-logo-img {
+    width: auto;
+    max-width: 120px;
+    height: 26px;
+    max-height: 26px;
+  }
+
+  .lottery-mobile-name {
     font-family: var(--display);
-    font-size: 1.05rem;
     font-weight: 700;
-    padding: 0 14px;
+    font-size: 0.95rem;
   }
 
   .lottery-rail {
-    display: none;
+    display: flex;
+    margin-bottom: 0;
+    padding: 6px;
+    gap: 8px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lottery-chip {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    min-width: 86px;
+    width: 86px;
+    min-height: 64px;
+    padding: 8px 6px;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .lottery-chip .lottery-logo-img {
+    width: 100%;
+    max-width: 72px;
+    height: 22px;
+    max-height: 22px;
+  }
+
+  .lottery-chip-label {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .lottery-chip.active .lottery-chip-label {
+    color: #fff;
   }
 
   .quick-play-banner {

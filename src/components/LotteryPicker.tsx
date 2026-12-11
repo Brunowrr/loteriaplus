@@ -11,30 +11,20 @@ export function LotteryPicker({ value, onChange }: Props) {
   const current = LOTTERIES[value]
 
   return (
-    <>
-      {/* Mobile: seletor compacto */}
-      <label className="lottery-select-wrap">
-        <span className="sr-only">Loteria</span>
-        <select
-          className="lottery-select"
-          value={value}
-          onChange={(e) => onChange(e.target.value as LotteryId)}
-          style={{ ['--chip' as string]: current.color }}
-        >
-          {LOTTERY_LIST.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.shortName || l.name}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div className="lottery-picker">
+      {/* Mobile: atual + trilho compacto com logos */}
+      <div className="lottery-mobile-head" style={{ ['--chip' as string]: current.color }}>
+        <LotteryLogo id={current.id} name={current.name} />
+        <span className="lottery-mobile-name">{current.shortName || current.name}</span>
+      </div>
 
-      {/* Desktop: trilho de logos */}
-      <div className="lottery-rail" aria-hidden={false}>
+      <div className="lottery-rail" role="listbox" aria-label="Escolher loteria">
         {LOTTERY_LIST.map((l) => (
           <button
             key={l.id}
             type="button"
+            role="option"
+            aria-selected={value === l.id}
             className={`lottery-chip ${value === l.id ? 'active' : ''}`}
             style={{ ['--chip' as string]: l.color }}
             onClick={() => onChange(l.id)}
@@ -42,9 +32,10 @@ export function LotteryPicker({ value, onChange }: Props) {
             title={l.name}
           >
             <LotteryLogo id={l.id} name={l.name} />
+            <span className="lottery-chip-label">{l.shortName || l.name}</span>
           </button>
         ))}
       </div>
-    </>
+    </div>
   )
 }
