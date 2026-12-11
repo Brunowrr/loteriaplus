@@ -1,0 +1,1196 @@
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { LoginScreen } from './components/LoginScreen'
+import { DrawAnimation } from './components/DrawAnimation'
+import { FiltersPanel } from './components/FiltersPanel'
+import { HotNumbers } from './components/HotNumbers'
+import { LotteryPicker } from './components/LotteryPicker'
+import { LotteryLogo } from './components/LotterySymbol'
+import { NumberGrid } from './components/NumberGrid'
+import { AutoDailyPanel } from './components/AutoDailyPanel'
+import { OddsCard } from './components/OddsCard'
+import { PrizeBoostPanel } from './components/PrizeBoostPanel'
+import { PrizeInfo } from './components/PrizeInfo'
+import { SavedGames } from './components/SavedGames'
+import { defaultFilters, LOTTERIES, lotteryThemeStyle } from './data/lotteries'
+import { analyzeGame } from './services/analysis'
+import { calcFrequencies, fetchHistory, fetchLatest, fetchContest } from './services/api'
+import { checkGame, compareGroupToResult } from './services/checker'
+import { generateGames } from './services/generator'
+import { formatPercent } from './services/math'
+import { optimizeFromSelectedPool } from './services/probability'
+import { applyRecommendedSelection } from './services/recommend'
+import { recommendedFiltersFor } from './data/strategyFilters'
+import { nextContestNumber, buildRefinePlan } from './services/contestTarget'
+import { calcSumRangeFromHistory } from './services/sumHistory'
+import { ticketUnitPrice } from './data/pricing'
+import { loadSession, logout as authLogout } from './services/auth'
+import { calcRoi, ensureBankrollMonth, remainingForContest } from './services/bankroll'
+import { planPrizeBudget } from './services/budget'
+import {
+  clearGames,
+  clearPerformance,
+  downloadGamesBackup,
+  importGamesJson,
+  loadAgenda,
+  loadBankroll,
+  loadGames,
+  loadPerformance,
+  markGamesPurchased,
+  recordPerformance,
+  removeGame,
+  removeGames,
+  saveGames,
+  updateGame,
+  upsertGames,
+  type BankrollSettings,
+  type PerformanceEntry,
+} from './services/storage'
+import type {
+  ContestResult,
+  FrequencyStat,
+  GeneratedGame,
+  LotteryId,
+  PrizeFocus,
+} from './types/lottery'
+
+type Tab = 'gerar' | 'meus' | 'premios'
+type GerarMode = 'manual' | 'auto' | 'advanced'
+
+export default function App() {
+  const [lotteryId, setLotteryId] = useState<LotteryId>('megasena')
+  const [filters, setFilters] = useState(() => defaultFilters('megasena'))
+  const [tab, setTab] = useState<Tab>('gerar')
+  const [gerarMode, setGerarMode] = useState<GerarMode>('manual')
+  const [filtersExpanded, setFiltersExpanded] = useState(false)
+  const [contest, setContest] = useState<ContestResult | null>(null)
+  const [history, setHistory] = useState<ContestResult[]>([])
+  const [frequencies, setFrequencies] = useState<FrequencyStat[]>([])
+  const [loadingApi, setLoadingApi] = useState(false)
+  const [apiError, setApiError] = useState<string | null>(null)
+  const [saved, setSaved] = useState<GeneratedGame[]>(() => loadGames())
+  const [performance, setPerformance] = useState<PerformanceEntry[]>(() => loadPerformance())
+  const [bankroll, setBankroll] = useState<BankrollSettings>(() => ensureBankrollMonth(loadBankroll()))
+  const [preview, setPreview] = useState<GeneratedGame | null>(null)
+  const [pendingGames, setPendingGames] = useState<GeneratedGame[]>([])
+  const [oddsGames, setOddsGames] = useState<GeneratedGame[]>([])
+  const [animating, setAnimating] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  const [authed, setAuthed] = useState(() => loadSession() != null)
+
+  const config = LOTTERIES[lotteryId]
+  const themeStyle = useMemo(
+    () => lotteryThemeStyle(config.color, config.colorSoft),
+    [config.color, config.colorSoft],
+  )
+
+  useEffect(() => {
+    const root = document.documentElement
+    for (const [key, value] of Object.entries(themeStyle)) {
+      root.style.setProperty(key, value)
+    }
+    root.dataset.lottery = lotteryId
+  }, [themeStyle, lotteryId])
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => setToast(null), 2800)
+  }, [])
+
+  /** Lembrete leve da agenda (horário local + permissão de notificação). */
+  useEffect(() => {
+    const tick = () => {
+      const hour = new Date().getHours()
+      const key = `loteriaplus-agenda-ping-${new Date().toISOString().slice(0, 10)}-${hour}`
+      if (sessionStorage.getItem(key)) return
+      const due = loadAgenda().filter((a) => a.enabled && a.remindHour === hour)
+      if (!due.length) return
+      sessionStorage.setItem(key, '1')
+      const msg = due
+        .map((a) => {
+          const name = LOTTERIES[a.lotteryId].shortName
+          const c = a.targetContest != null ? ` #${a.targetContest}` : ''
+          return `${name}${c} · R$ ${a.budget.toFixed(0)}`
+        })
+        .join(' · ')
+      showToast(`Agenda: ${msg}`)
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification('LoteriaPlus · agenda', { body: msg })
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    tick()
+    const id = window.setInterval(tick, 60_000)
+    return () => window.clearInterval(id)
+  }, [showToast])
+
+  function handleLotteryChange(next: LotteryId) {
+    if (next === lotteryId) return
+    setLotteryId(next)
+    setFilters(defaultFilters(next))
+    setPreview(null)
+    setPendingGames([])
+    setOddsGames([])
+    setHistory([])
+    setContest(null)
+    setFrequencies([])
+    setAnimating(false)
+    setApiError(null)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoadingApi(true)
+      setApiError(null)
+      try {
+        const latest = await fetchLatest(lotteryId)
+        if (cancelled) return
+        setContest(latest)
+        setHistory([latest])
+        setFrequencies(calcFrequencies([latest], config.min, config.max))
+        setLoadingApi(false)
+        try {
+          const hist = await fetchHistory(lotteryId, 60)
+          if (cancelled) return
+          setHistory(hist)
+          setFrequencies(calcFrequencies(hist, config.min, config.max))
+          const sumRange = calcSumRangeFromHistory(lotteryId, hist, LOTTERIES[lotteryId].pick)
+          if (sumRange && LOTTERIES[lotteryId].filters.sumRange) {
+            setFilters((prev) => {
+              if (prev.sumUserOverride) return prev
+              return {
+                ...prev,
+                sumMin: sumRange.sumMin,
+                sumMax: sumRange.sumMax,
+                sumUserOverride: false,
+              }
+            })
+          }
+        } catch {
+          /* mantém frequência do último concurso */
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setApiError(err instanceof Error ? err.message : 'Erro ao consultar a API da Caixa')
+          setContest(null)
+          setHistory([])
+          setFrequencies([])
+          setLoadingApi(false)
+        }
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [lotteryId, config.min, config.max])
+
+  // Mantém soma alinhada ao histórico quando muda a qtd. de dezenas (se o usuário não editou)
+  useEffect(() => {
+    if (!config.filters.sumRange || history.length < 3) return
+    const range = calcSumRangeFromHistory(lotteryId, history, filters.quantity)
+    if (!range) return
+    setFilters((prev) => {
+      if (prev.sumUserOverride) return prev
+      if (prev.sumMin === range.sumMin && prev.sumMax === range.sumMax) return prev
+      return { ...prev, sumMin: range.sumMin, sumMax: range.sumMax }
+    })
+  }, [lotteryId, history, filters.quantity, config.filters.sumRange])
+
+  function pickNumberSimple(n: number) {
+    setFilters((prev) => {
+      const clearFrom = (arr: number[]) => arr.filter((x) => x !== n)
+      const active =
+        prev.selected.includes(n) || prev.fixed.includes(n) || prev.excluded.includes(n)
+
+      if (active) {
+        return {
+          ...prev,
+          selected: clearFrom(prev.selected),
+          fixed: clearFrom(prev.fixed),
+          excluded: clearFrom(prev.excluded),
+        }
+      }
+
+      // Pool livre: selecionados alimentam a geração (não travam na qtd. do jogo)
+      return {
+        ...prev,
+        excluded: clearFrom(prev.excluded),
+        selected: [...prev.selected, n],
+      }
+    })
+  }
+
+  function pickManyNumbers(nums: number[]) {
+    setFilters((prev) => {
+      const taken = new Set([...prev.selected, ...prev.fixed, ...prev.excluded])
+      const add = nums.filter((n) => !taken.has(n))
+      if (!add.length) {
+        showToast('Nada novo para o pool')
+        return prev
+      }
+
+      showToast(`${add.length} no pool · Sortear monta ${prev.quantity} dezena(s)`)
+      return {
+        ...prev,
+        selected: [...prev.selected, ...add],
+      }
+    })
+  }
+
+  function clearSelection() {
+    setFilters((prev) => ({
+      ...prev,
+      selected: [],
+      fixed: [],
+      excluded: [],
+    }))
+    showToast('Seleção limpa')
+  }
+
+  function selectAllNumbers() {
+    const all: number[] = []
+    for (let n = config.min; n <= config.max; n++) all.push(n)
+    setFilters((prev) => ({
+      ...prev,
+      selected: all,
+      fixed: [],
+      excluded: [],
+    }))
+    showToast(`Todas as ${all.length} dezenas no pool`)
+  }
+
+  function handleRecommend() {
+    const { filters: next, summary } = applyRecommendedSelection(
+      lotteryId,
+      filters,
+      frequencies,
+      history,
+    )
+    setFilters(next)
+    showToast(`Recomendado · ${summary}`)
+  }
+
+  function toggleNumber(n: number) {
+    setFilters((prev) => {
+      const canFix = config.filters.fix
+      const canExclude = config.filters.exclude
+      const clearFrom = (arr: number[]) => arr.filter((x) => x !== n)
+
+      const isSelected = prev.selected.includes(n)
+      const isFixed = prev.fixed.includes(n)
+      const isExcluded = prev.excluded.includes(n)
+
+      // ciclo: livre -> selecionar -> fixar -> excluir -> livre
+      let phase: 'select' | 'fix' | 'exclude' | 'clear' = 'select'
+      if (isSelected) phase = canFix ? 'fix' : canExclude ? 'exclude' : 'clear'
+      else if (isFixed) phase = canExclude ? 'exclude' : 'clear'
+      else if (isExcluded) phase = 'clear'
+
+      const next = {
+        ...prev,
+        fixed: clearFrom(prev.fixed),
+        excluded: clearFrom(prev.excluded),
+        selected: clearFrom(prev.selected),
+      }
+
+      if (phase === 'select') {
+        next.selected.push(n)
+      } else if (phase === 'fix') {
+        next.fixed.push(n)
+      } else if (phase === 'exclude') {
+        next.excluded.push(n)
+      }
+
+      return next
+    })
+  }
+
+  function runGenerate(override?: {
+    quantity?: number
+    gamesCount?: number
+    tune?: boolean
+    filtersPatch?: Partial<typeof filters>
+  }) {
+    try {
+      let quantity = override?.quantity ?? filters.quantity
+      let gamesCount = override?.gamesCount ?? filters.gamesCount
+      let tuneNote = ''
+
+      const merged = {
+        ...filters,
+        ...override?.filtersPatch,
+        quantity,
+        gamesCount,
+      }
+
+      const poolSize = merged.selected.length + merged.fixed.length
+
+      // Mantém cartela e jogos do usuário; anota estratégia se houver pool
+      if (override?.tune !== false && poolSize > 0 && lotteryId !== 'supersete') {
+        const opt = optimizeFromSelectedPool(lotteryId, poolSize, quantity, gamesCount)
+        if (opt) {
+          quantity = opt.quantity
+          gamesCount = opt.gamesCount
+          tuneNote = opt.label
+        }
+      }
+
+      const working = {
+        ...merged,
+        quantity,
+        gamesCount: Math.max(1, gamesCount),
+      }
+
+      const target = contest ? nextContestNumber(contest) : undefined
+      const games = generateGames(lotteryId, working, frequencies, target, history)
+      setPendingGames(games)
+      setOddsGames(games)
+      setPreview(games[0] ?? null)
+      setAnimating(true)
+      return { games, tuneNote, working }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível gerar')
+      return null
+    }
+  }
+
+  function handleGenerate() {
+    const result = runGenerate()
+    if (!result) return
+    const chance = result.games[0]?.batchOdds
+    const minLabel = chance?.minLabel ?? 'faixa mínima'
+    const chanceTxt = chance
+      ? ` · ${formatPercent(chance.anyPrize * 100)} de pelo menos ${minLabel}`
+      : ''
+    showToast(
+      result.tuneNote
+        ? `Estratégia · ${result.tuneNote}${chanceTxt}`
+        : `Jogos gerados${chanceTxt}`,
+    )
+  }
+
+  function handleOptimizeStrategy() {
+    // Aplica filtros + histórico; a % só sobe de verdade com mais jogos (orçamento)
+    const patch = recommendedFiltersFor(lotteryId)
+    const sumRange = calcSumRangeFromHistory(lotteryId, history, filters.quantity)
+    const nextFilters = {
+      ...filters,
+      ...patch,
+      quantity: filters.quantity,
+      gamesCount: filters.gamesCount,
+      selected: filters.selected,
+      fixed: filters.fixed,
+      excluded: filters.excluded,
+      team: filters.team,
+      month: filters.month,
+      clovers: filters.clovers,
+      columns: filters.columns,
+      coverage: true,
+      avoidPopular: true,
+      hotBias: Math.max(filters.hotBias, 0.45),
+      ...(sumRange && !filters.sumUserOverride
+        ? { sumMin: sumRange.sumMin, sumMax: sumRange.sumMax, sumUserOverride: false }
+        : {}),
+    }
+    setFilters(nextFilters)
+    const result = runGenerate({
+      quantity: nextFilters.quantity,
+      gamesCount: nextFilters.gamesCount,
+      tune: false,
+      filtersPatch: nextFilters,
+    })
+    if (result?.games.length) {
+      const chance = result.games[0]?.batchOdds
+      showToast(
+        `Filtros + histórico aplicados · ${nextFilters.gamesCount} jogo(s) · chance math ${formatPercent((chance?.anyPrize ?? 0) * 100)} (suba N no orçamento para aumentar %)`,
+      )
+    }
+  }
+
+  function handleAddGamesSameCartela(gamesCount: number) {
+    setFilters((prev) => ({ ...prev, gamesCount }))
+    const result = runGenerate({
+      quantity: filters.quantity,
+      gamesCount,
+      tune: false,
+    })
+    if (result?.games.length) {
+      const chance = result.games[0]?.batchOdds
+      showToast(
+        `${gamesCount} jogos · mesma cartela (${filters.quantity} dez.) · ${formatPercent((chance?.anyPrize ?? 0) * 100)} de alguma premiação`,
+      )
+    }
+  }
+
+  function handleApplyBudget(plan: { pick: number; gamesCount: number }) {
+    setFilters((prev) => ({
+      ...prev,
+      quantity: plan.pick,
+      gamesCount: plan.gamesCount,
+    }))
+    const result = runGenerate({
+      quantity: plan.pick,
+      gamesCount: plan.gamesCount,
+      tune: false,
+    })
+    if (result?.games.length) {
+      const chance = result.games[0]?.batchOdds
+      showToast(
+        `Orçamento · ${plan.gamesCount}×${plan.pick} dez. · ${formatPercent((chance?.anyPrize ?? 0) * 100)} de alguma premiação`,
+      )
+    }
+  }
+
+  function handleGenerateBoosted() {
+    const result = runGenerate({ tune: false })
+    if (result?.games.length) {
+      const chance = result.games[0]?.batchOdds
+      const flags = [
+        filters.coverage !== false ? 'cobertura' : null,
+        filters.useWheel ? 'roda' : null,
+        filters.avoidPopular !== false ? 'anti-popular' : null,
+        filters.prizeFocus ?? 'min',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      showToast(
+        `Lote reforçado · ${flags} · ${formatPercent((chance?.anyPrize ?? 0) * 100)}`,
+      )
+    }
+  }
+
+  function handleAutoDaily(plan: {
+    pick: number
+    gamesCount: number
+    budget: number
+    focus: PrizeFocus
+  }) {
+    const patch = recommendedFiltersFor(lotteryId)
+    const sumRange = calcSumRangeFromHistory(lotteryId, history, plan.pick)
+    const { filters: rec } = applyRecommendedSelection(
+      lotteryId,
+      {
+        ...filters,
+        ...patch,
+        quantity: plan.pick,
+        gamesCount: plan.gamesCount,
+        prizeFocus: plan.focus,
+        coverage: true,
+        avoidPopular: true,
+        useWheel: plan.gamesCount >= 3,
+        hotBias: Math.max(0.45, filters.hotBias),
+        ...(sumRange
+          ? { sumMin: sumRange.sumMin, sumMax: sumRange.sumMax, sumUserOverride: false }
+          : {}),
+      },
+      frequencies,
+      history,
+    )
+    setFilters(rec)
+    const result = runGenerate({
+      quantity: plan.pick,
+      gamesCount: plan.gamesCount,
+      tune: false,
+      filtersPatch: rec,
+    })
+    if (result?.games.length) {
+      const chance = result.games[0]?.batchOdds
+      showToast(
+        `Lote do dia · R$ ${plan.budget} · ${plan.gamesCount}×${plan.pick} · ${formatPercent((chance?.anyPrize ?? 0) * 100)}`,
+      )
+    }
+  }
+
+  // Conferência ao vivo: novo concurso → confere jogos salvos desta loteria
+  useEffect(() => {
+    let cancelled = false
+    let lastSeen = contest?.concurso ?? 0
+
+    const tick = async () => {
+      try {
+        const latest = await fetchLatest(lotteryId)
+        if (cancelled) return
+        if (latest.concurso === lastSeen) return
+        const isNew = lastSeen > 0 && latest.concurso !== lastSeen
+        lastSeen = latest.concurso
+        setContest(latest)
+
+        // Só confere jogos marcados para ESTE concurso (nunca “chuta” o último)
+        const pending = loadGames().filter(
+          (g) => g.lotteryId === lotteryId && g.targetContest === latest.concurso,
+        )
+        if (!pending.length || !isNew) return
+
+        let list = loadGames()
+        let prized = 0
+        for (const g of pending) {
+          const updated = checkGame(g, latest)
+          list = list.map((x) => (x.id === updated.id ? updated : x))
+          if ((updated.hits ?? 0) > 0) prized++
+        }
+        saveGames(list)
+        setSaved(list)
+        showToast(
+          prized
+            ? `Ao vivo · concurso ${latest.concurso} · ${prized} premiado(s)`
+            : `Ao vivo · concurso ${latest.concurso} conferido`,
+        )
+      } catch {
+        /* silencioso */
+      }
+    }
+
+    const id = window.setInterval(() => void tick(), 90_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(id)
+    }
+  }, [lotteryId, showToast, contest?.concurso])
+
+  async function handleConfirmSave() {
+    if (!pendingGames.length) return
+    const batchId =
+      pendingGames[0]?.batchId ?? `batch-${lotteryId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    // Sempre amarra no próximo concurso oficial (não no sorteio de ontem)
+    let latest = contest
+    try {
+      latest = await fetchLatest(lotteryId)
+      setContest(latest)
+    } catch {
+      /* usa contest em memória */
+    }
+    const target =
+      pendingGames[0]?.targetContest &&
+      latest &&
+      pendingGames[0]!.targetContest! > latest.concurso
+        ? pendingGames[0]!.targetContest
+        : latest
+          ? nextContestNumber(latest)
+          : pendingGames[0]?.targetContest
+    const stamped = pendingGames.map((g) => ({
+      ...g,
+      batchId: g.batchId ?? batchId,
+      targetContest: target,
+    }))
+    setSaved(upsertGames(stamped))
+    setOddsGames(stamped)
+    showToast(
+      stamped.length === 1
+        ? `Jogo salvo · jogar no concurso ${target ?? '—'}`
+        : `Lote de ${stamped.length} jogos · jogar no concurso ${target ?? '—'}`,
+    )
+    setPendingGames([])
+  }
+
+  function handleDiscardPending() {
+    setPendingGames([])
+    setPreview(null)
+    setAnimating(false)
+    showToast('Jogo descartado')
+  }
+
+  /** Busca o resultado EXATO do concurso pedido (sem cair no de ontem). */
+  async function resolvePlayedContest(
+    game: GeneratedGame,
+    forceContest?: number,
+  ): Promise<ContestResult> {
+    const latest = await fetchLatest(game.lotteryId)
+    const wanted = forceContest ?? game.targetContest
+    if (wanted == null) {
+      throw new Error('Defina o concurso jogado antes de conferir')
+    }
+    if (wanted > latest.concurso) {
+      throw new Error(
+        `Concurso ${wanted} ainda não sorteado (último: ${latest.concurso}${latest.data ? ` · ${latest.data}` : ''})`,
+      )
+    }
+    if (wanted === latest.concurso) return latest
+    return fetchContest(game.lotteryId, wanted)
+  }
+
+  function rememberCheck(updatedGames: GeneratedGame[], contestNum: number) {
+    if (!updatedGames.length) return
+    const cmp = compareGroupToResult(updatedGames)
+    const tags = [
+      ...new Set(updatedGames.flatMap((g) => g.strategyTags ?? [])),
+    ]
+    const cost = updatedGames.reduce(
+      (s, g) => s + ticketUnitPrice(g.lotteryId, g.numbers.length),
+      0,
+    )
+    setPerformance(
+      recordPerformance({
+        lotteryId: updatedGames[0].lotteryId,
+        contest: contestNum,
+        gamesCount: updatedGames.length,
+        bestHits: cmp.bestHits,
+        prizedCount: cmp.prizedCount,
+        missedBy: cmp.missedBy,
+        strategyTags: tags,
+        costEstimate: cost,
+      }),
+    )
+  }
+
+  async function handleCheck(game: GeneratedGame, forceContest?: number) {
+    setChecking(true)
+    try {
+      const result = await resolvePlayedContest(game, forceContest)
+      const updated = checkGame({ ...game, targetContest: forceContest ?? game.targetContest }, result)
+      setSaved(updateGame(updated))
+      rememberCheck([updated], result.concurso)
+      const when = result.data ? ` · ${result.data}` : ''
+      showToast(
+        updated.prized
+          ? `${updated.prizeLabel} · concurso ${result.concurso}${when}`
+          : updated.missedBy != null && updated.missedBy > 0
+            ? `${updated.hits ?? 0} pts · faltaram ${updated.missedBy} · #${result.concurso}${when}`
+            : `Sem faixa · concurso ${result.concurso}${when}`,
+      )
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Falha na conferência')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function handleCheckBatch(games: GeneratedGame[], forceContest?: number) {
+    if (!games.length) return
+    setChecking(true)
+    try {
+      let list = [...saved]
+      let prized = 0
+      let contestLabel = ''
+      let contestNum = 0
+      const updatedBatch: GeneratedGame[] = []
+      const wanted = forceContest ?? games[0]?.targetContest
+      for (const game of games) {
+        try {
+          const result = await resolvePlayedContest(game, wanted)
+          contestLabel = `${result.concurso}${result.data ? ` · ${result.data}` : ''}`
+          contestNum = result.concurso
+          const updated = checkGame({ ...game, targetContest: wanted ?? game.targetContest }, result)
+          if (updated.prized) prized += 1
+          updatedBatch.push(updated)
+          list = list.map((g) => (g.id === updated.id ? updated : g))
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Falha na conferência do lote')
+          saveGames(list)
+          setSaved(list)
+          return
+        }
+      }
+      saveGames(list)
+      setSaved(list)
+      if (contestNum) rememberCheck(updatedBatch, contestNum)
+      const cmp = compareGroupToResult(updatedBatch)
+      showToast(
+        prized > 0
+          ? `Conferido no concurso ${contestLabel} · ${prized} premiado(s)`
+          : cmp.missedBy != null && cmp.missedBy > 0
+            ? `Conferido #${contestLabel} · melhor ${cmp.bestHits} · faltaram ${cmp.missedBy}`
+            : `Conferido no concurso ${contestLabel} · sem faixa premiada`,
+      )
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  function handleRetargetGames(ids: string[], contestNumber: number) {
+    const n = Math.max(1, Math.floor(contestNumber))
+    const list = loadGames().map((g) =>
+      ids.includes(g.id)
+        ? {
+            ...g,
+            targetContest: n,
+            checked: false,
+            hits: undefined,
+            hitNumbers: undefined,
+            prizeLabel: undefined,
+            matchedContest: undefined,
+            prized: undefined,
+            missedBy: undefined,
+            drawDetail: undefined,
+            prizeAmount: undefined,
+          }
+        : g,
+    )
+    saveGames(list)
+    setSaved(list)
+    showToast(`Grupo remarcado para o concurso ${n}`)
+  }
+
+  /**
+   * Refina a partir do lote conferido.
+   * Com 12 na Lotofácil (já premiado) entra no modo “subir faixa”:
+   * fixa o núcleo que bateu e gera volume com cobertura.
+   */
+  async function handleRefineFromGroup(fromGames: GeneratedGame[]) {
+    if (!fromGames.length) return
+    const lid = fromGames[0].lotteryId
+    const cfg = LOTTERIES[lid]
+    setChecking(true)
+    try {
+      if (lid !== lotteryId) {
+        setLotteryId(lid)
+        setPreview(null)
+        setPendingGames([])
+        setOddsGames([])
+      }
+      const latest = await fetchLatest(lid)
+      const hist = await fetchHistory(lid, 60)
+      const freqs = calcFrequencies(hist, cfg.min, cfg.max)
+      setContest(latest)
+      setHistory(hist)
+      setFrequencies(freqs)
+
+      const plan = buildRefinePlan(fromGames, freqs)
+      if (!plan) {
+        showToast('Não há base para refinar este lote')
+        return
+      }
+      const roiNow = calcRoi(loadGames(), bankroll)
+      const spendLeft = remainingForContest(roiNow)
+      const unit = ticketUnitPrice(lid, cfg.pick)
+      const budgetPlan =
+        spendLeft >= unit ? planPrizeBudget(lid, spendLeft, plan.prizeFocus) : null
+      const gamesCount = budgetPlan?.gamesCount ?? plan.gamesCount
+      const quantity = budgetPlan?.pick ?? plan.quantity
+      const patch = recommendedFiltersFor(lid)
+      const nextFilters = {
+        ...defaultFilters(lid),
+        ...patch,
+        selected: plan.selected,
+        fixed: plan.fixed,
+        excluded: plan.excluded,
+        quantity,
+        gamesCount,
+        hotBias: Math.max(plan.hotBias, patch.hotBias ?? 0),
+        evenOdd: 'balanced' as const,
+        coverage: plan.coverage,
+        avoidPopular: plan.avoidPopular,
+        useWheel: plan.useWheel,
+        prizeFocus: plan.prizeFocus,
+        // Lotofácil: linhas/colunas ajudam a espalhar o “miolo” que falta
+        strategies:
+          lid === 'lotofacil'
+            ? [
+                ...new Set([
+                  ...patch.strategies,
+                  'lotofacil_linhas' as const,
+                  'lotofacil_colunas' as const,
+                  'espalhar_dezenas' as const,
+                  'finais_variados' as const,
+                ]),
+              ]
+            : patch.strategies,
+      }
+      const sumRange = calcSumRangeFromHistory(lid, hist, nextFilters.quantity)
+      if (sumRange) {
+        nextFilters.sumMin = sumRange.sumMin
+        nextFilters.sumMax = sumRange.sumMax
+      }
+      setFilters(nextFilters)
+      setGerarMode('advanced')
+      setFiltersExpanded(true)
+      setTab('gerar')
+
+      const target = nextContestNumber(latest)
+      const generated = generateGames(lid, nextFilters, freqs, target, hist)
+      setPendingGames(generated)
+      setOddsGames(generated)
+      setPreview(generated[0] ?? null)
+      setAnimating(true)
+      const fixMsg = plan.fixed.length ? ` · ${plan.fixed.length} fixas` : ''
+      const bankMsg = budgetPlan ? ` · banca ${gamesCount} jogos` : ''
+      showToast(
+        `${plan.title} · concurso ${target} · ${gamesCount} jogos${fixMsg}${bankMsg}`,
+      )
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Falha ao refinar')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function handleCheckAll() {
+    setChecking(true)
+    try {
+      let list = [...saved]
+      let ok = 0
+      let pending = 0
+      let missing = 0
+      const freshly: GeneratedGame[] = []
+      for (const game of list) {
+        if (game.targetContest == null) {
+          missing += 1
+          continue
+        }
+        try {
+          const result = await resolvePlayedContest(game)
+          const updated = checkGame(game, result)
+          list = list.map((g) => (g.id === updated.id ? updated : g))
+          freshly.push(updated)
+          ok += 1
+        } catch {
+          pending += 1
+        }
+      }
+      saveGames(list)
+      setSaved(list)
+      const byKey = new Map<string, GeneratedGame[]>()
+      for (const g of freshly) {
+        if (g.matchedContest == null) continue
+        const key = `${g.lotteryId}:${g.matchedContest}`
+        const arr = byKey.get(key) ?? []
+        arr.push(g)
+        byKey.set(key, arr)
+      }
+      for (const group of byKey.values()) {
+        if (group[0]?.matchedContest != null) rememberCheck(group, group[0].matchedContest)
+      }
+      const bits = [`Conferidos ${ok}`]
+      if (pending) bits.push(`${pending} aguardando sorteio`)
+      if (missing) bits.push(`${missing} sem concurso definido`)
+      showToast(bits.join(' · '))
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const selectedAsPreview = useMemo(() => {
+    if (filters.selected.length !== filters.quantity) return null
+    return filters.selected.slice().sort((a, b) => a - b)
+  }, [filters.selected, filters.quantity])
+
+  if (!authed) {
+    return <LoginScreen onSuccess={() => setAuthed(true)} />
+  }
+
+  return (
+    <div className="app-shell" style={themeStyle as CSSProperties} data-lottery={lotteryId}>
+      <header className="topbar">
+        <div className="brand">
+          <img
+            className="brand-mark"
+            src={`${import.meta.env.BASE_URL}brand/logo-mark.svg`}
+            alt="LoteriaPlus"
+            width={64}
+            height={64}
+          />
+          <div className="brand-copy">
+            <h1>
+              Loteria<span>Plus</span>
+            </h1>
+            <p>
+              <span className="brand-chip">Sistema inteligente</span>
+              das loterias brasileiras
+            </p>
+          </div>
+        </div>
+        <nav className="nav-tabs" aria-label="Seções">
+          <button type="button" className={tab === 'gerar' ? 'active' : ''} onClick={() => setTab('gerar')}>
+            Gerar
+          </button>
+          <button type="button" className={tab === 'meus' ? 'active' : ''} onClick={() => setTab('meus')}>
+            Meus jogos
+          </button>
+          <button type="button" className={tab === 'premios' ? 'active' : ''} onClick={() => setTab('premios')}>
+            Premiação
+          </button>
+          <button
+            type="button"
+            className="nav-logout"
+            title="Sair"
+            onClick={() => {
+              authLogout()
+              setAuthed(false)
+            }}
+          >
+            Sair
+          </button>
+        </nav>
+      </header>
+
+      <LotteryPicker value={lotteryId} onChange={handleLotteryChange} />
+
+      {tab === 'gerar' && (
+        <div className={`gerar-wrap mode-${gerarMode} ${lotteryId === 'lotomania' ? 'gerar-mania' : ''}`}>
+          <div className="gerar-mode-bar" role="tablist" aria-label="Modo de geração">
+            {(
+              [
+                ['manual', 'Manual'],
+                ['auto', 'Automático'],
+                ['advanced', 'Avançado'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={gerarMode === id}
+                className={`gerar-mode-chip ${gerarMode === id ? 'is-on' : ''}`}
+                onClick={() => {
+                  setGerarMode(id)
+                  setFiltersExpanded(id === 'advanced')
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className={`layout ${lotteryId === 'lotomania' ? 'layout-mania' : ''} layout-${gerarMode}`}>
+            <div className="stack">
+              {gerarMode !== 'auto' && (
+                <div className="section panel">
+                  <div className="section-head">
+                    <div>
+                      <h2 className="lottery-title">
+                        <span className="lottery-title-logo" style={{ ['--lot' as string]: config.color }}>
+                          <LotteryLogo id={config.id} name={config.name} />
+                        </span>
+                      </h2>
+                      <p>
+                        {gerarMode === 'advanced'
+                          ? 'Volante + filtros completos'
+                          : 'Volante · quentes no grid · sorteie'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {config.id !== 'supersete' && (
+                    <NumberGrid
+                      config={config}
+                      filters={filters}
+                      frequencies={frequencies}
+                      onToggle={toggleNumber}
+                      onSelectAll={selectAllNumbers}
+                      onClearSelection={clearSelection}
+                      onPickHot={pickManyNumbers}
+                      compactLegend={gerarMode === 'manual'}
+                    />
+                  )}
+
+                  <div className="actions">
+                    <button type="button" className="btn btn-primary" onClick={handleGenerate}>
+                      Sortear {filters.gamesCount} jogo(s)
+                    </button>
+                    {selectedAsPreview && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          const extra: GeneratedGame['extra'] = {}
+                          if (lotteryId === 'timemania' && filters.team) extra.team = filters.team
+                          if (lotteryId === 'diadesorte' && filters.month) extra.month = filters.month
+                          if (lotteryId === 'maismilionaria' && filters.clovers?.length) {
+                            extra.clovers = filters.clovers
+                          }
+
+                          const game: GeneratedGame = {
+                            id: `manual-${Date.now()}`,
+                            lotteryId,
+                            numbers: selectedAsPreview,
+                            batchId: `batch-${lotteryId}-${Date.now()}-manual`,
+                            createdAt: new Date().toISOString(),
+                            targetContest: contest ? nextContestNumber(contest) : undefined,
+                            extra: Object.keys(extra).length ? extra : undefined,
+                            analysis: analyzeGame(
+                              lotteryId,
+                              selectedAsPreview,
+                              filters,
+                              frequencies,
+                              history,
+                            ),
+                          }
+                          setPendingGames([game])
+                          setPreview(game)
+                          setAnimating(true)
+                          showToast('Confira a seleção e confirme para salvar')
+                        }}
+                      >
+                        Pré-visualizar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {gerarMode === 'auto' && (
+                <div className="section panel auto-hero">
+                  <div className="section-head">
+                    <div>
+                      <h2 className="lottery-title">
+                        <span className="lottery-title-logo" style={{ ['--lot' as string]: config.color }}>
+                          <LotteryLogo id={config.id} name={config.name} />
+                        </span>
+                      </h2>
+                      <p>Orçamento → lote com histórico e filtros</p>
+                    </div>
+                  </div>
+                  <AutoDailyPanel
+                    key={`auto-${lotteryId}`}
+                    lotteryId={lotteryId}
+                    filters={filters}
+                    nextContest={contest ? nextContestNumber(contest) : undefined}
+                    spendCap={remainingForContest(calcRoi(saved, bankroll))}
+                    onRun={handleAutoDaily}
+                    busy={animating}
+                    embedded
+                  />
+                </div>
+              )}
+
+              {gerarMode !== 'auto' && (
+                <FiltersPanel
+                  config={config}
+                  filters={filters}
+                  history={history}
+                  onChange={setFilters}
+                  onClear={() => {
+                    const base = defaultFilters(lotteryId)
+                    const sumRange = calcSumRangeFromHistory(lotteryId, history, base.quantity)
+                    setFilters(
+                      sumRange
+                        ? { ...base, sumMin: sumRange.sumMin, sumMax: sumRange.sumMax }
+                        : base,
+                    )
+                  }}
+                  onRecommend={handleRecommend}
+                  expanded={filtersExpanded || gerarMode === 'advanced'}
+                  onToggleExpanded={() => setFiltersExpanded((v) => !v)}
+                />
+              )}
+            </div>
+
+            <div className="stack">
+              <DrawAnimation
+                config={config}
+                game={preview}
+                games={pendingGames}
+                animating={animating}
+                pendingCount={pendingGames.length}
+                onDone={() => setAnimating(false)}
+                onConfirm={handleConfirmSave}
+                onDiscard={handleDiscardPending}
+                onRegenerate={handleGenerate}
+                onSelectGame={(g) => {
+                  setPreview(g)
+                  setAnimating(false)
+                }}
+              />
+
+              {gerarMode === 'advanced' && (
+                <>
+                  <OddsCard
+                    key={`odds-${lotteryId}`}
+                    lotteryId={lotteryId}
+                    games={pendingGames.length ? pendingGames : oddsGames}
+                    pick={filters.quantity}
+                    gamesCount={filters.gamesCount}
+                    onOptimizeStrategy={handleOptimizeStrategy}
+                    onAddGames={handleAddGamesSameCartela}
+                  />
+                  <PrizeBoostPanel
+                    key={`boost-${lotteryId}`}
+                    lotteryId={lotteryId}
+                    filters={filters}
+                    games={pendingGames.length ? pendingGames : oddsGames}
+                    history={history}
+                    onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+                    onApplyBudget={handleApplyBudget}
+                    onGenerateBoosted={handleGenerateBoosted}
+                  />
+                  <HotNumbers
+                    config={config}
+                    frequencies={frequencies}
+                    filters={filters}
+                    loading={loadingApi}
+                    onPick={pickNumberSimple}
+                    onPickMany={pickManyNumbers}
+                    onClearPool={clearSelection}
+                  />
+                </>
+              )}
+
+              {gerarMode === 'manual' && (pendingGames.length > 0 || oddsGames.length > 0) && (
+                <OddsCard
+                  key={`odds-manual-${lotteryId}`}
+                  lotteryId={lotteryId}
+                  games={pendingGames.length ? pendingGames : oddsGames}
+                  pick={filters.quantity}
+                  gamesCount={filters.gamesCount}
+                  onOptimizeStrategy={handleOptimizeStrategy}
+                  onAddGames={handleAddGamesSameCartela}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'meus' && (
+        <SavedGames
+          games={saved}
+          checking={checking}
+          bankroll={bankroll}
+          onBankrollChange={setBankroll}
+          performance={performance}
+          onClearPerformance={() => {
+            clearPerformance()
+            setPerformance([])
+          }}
+          onExport={() => downloadGamesBackup(saved)}
+          onImport={(raw, mode) => {
+            try {
+              const next = importGamesJson(raw, mode)
+              setSaved(next)
+              showToast(
+                mode === 'replace'
+                  ? `Importados ${next.length} jogo(s) (substituído)`
+                  : `Mesclados · ${next.length} jogo(s) no total`,
+              )
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Falha ao importar')
+            }
+          }}
+          onPurchase={(ids, purchased) => {
+            const next = markGamesPurchased(ids, purchased)
+            setSaved(next)
+            showToast(purchased ? 'Lote marcado como comprado' : 'Compra desmarcada')
+          }}
+          onNotify={showToast}
+          onCheck={(g) => void handleCheck(g)}
+          onCheckBatch={(gs, concurso) => void handleCheckBatch(gs, concurso)}
+          onCheckAll={handleCheckAll}
+          onRetarget={handleRetargetGames}
+          onRefine={(gs) => void handleRefineFromGroup(gs)}
+          onRemove={(id) => setSaved(removeGame(id))}
+          onRemoveGames={(ids) => setSaved(removeGames(ids))}
+          onClear={() => {
+            clearGames()
+            setSaved([])
+          }}
+        />
+      )}
+
+      {tab === 'premios' && (
+        <PrizeInfo
+          config={config}
+          contest={contest}
+          history={history}
+          loading={loadingApi}
+          error={apiError}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
