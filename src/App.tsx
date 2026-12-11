@@ -744,9 +744,8 @@ export default function App() {
   }
 
   /**
-   * Refina a partir do lote conferido.
-   * Com 12 na Lotofácil (já premiado) entra no modo “subir faixa”:
-   * fixa o núcleo que bateu e gera volume com cobertura.
+   * Refina a partir do lote conferido (todas as loterias, regras próprias).
+   * Já premiado → “subir faixa”; quase → reforço do que bateu.
    */
   async function handleRefineFromGroup(fromGames: GeneratedGame[]) {
     if (!fromGames.length) return
@@ -777,8 +776,13 @@ export default function App() {
       const unit = ticketUnitPrice(lid, cfg.pick)
       const budgetPlan =
         spendLeft >= unit ? planPrizeBudget(lid, spendLeft, plan.prizeFocus) : null
-      const gamesCount = budgetPlan?.gamesCount ?? plan.gamesCount
-      const quantity = budgetPlan?.pick ?? plan.quantity
+      // No subir faixa, prioriza o volume do plano (não corta pela banca pequena)
+      const gamesCount =
+        plan.mode === 'climb'
+          ? Math.max(plan.gamesCount, budgetPlan?.gamesCount ?? 0)
+          : (budgetPlan?.gamesCount ?? plan.gamesCount)
+      const quantity =
+        plan.mode === 'climb' ? plan.quantity : (budgetPlan?.pick ?? plan.quantity)
       const patch = recommendedFiltersFor(lid)
       const nextFilters = {
         ...defaultFilters(lid),
@@ -789,27 +793,21 @@ export default function App() {
         quantity,
         gamesCount,
         hotBias: Math.max(plan.hotBias, patch.hotBias ?? 0),
-        evenOdd: 'balanced' as const,
+        evenOdd: lid === 'supersete' ? ('any' as const) : ('balanced' as const),
         coverage: plan.coverage,
         avoidPopular: plan.avoidPopular,
-        useWheel: plan.useWheel,
+        useWheel: plan.useWheel && gamesCount <= 20,
         prizeFocus: plan.prizeFocus,
-        // Lotofácil: linhas/colunas ajudam a espalhar o “miolo” que falta
-        strategies:
-          lid === 'lotofacil'
-            ? [
-                ...new Set([
-                  ...patch.strategies,
-                  'lotofacil_linhas' as const,
-                  'lotofacil_colunas' as const,
-                  'espalhar_dezenas' as const,
-                  'finais_variados' as const,
-                ]),
-              ]
-            : patch.strategies,
+        strategies: [
+          ...new Set([...(patch.strategies ?? []), ...(plan.climbStrategies ?? [])]),
+        ],
+        ...(plan.columns ? { columns: plan.columns } : {}),
+        ...(plan.clovers ? { clovers: plan.clovers } : {}),
+        ...(plan.team ? { team: plan.team } : {}),
+        ...(plan.month ? { month: plan.month } : {}),
       }
       const sumRange = calcSumRangeFromHistory(lid, hist, nextFilters.quantity)
-      if (sumRange) {
+      if (sumRange && lid !== 'supersete' && lid !== 'lotomania') {
         nextFilters.sumMin = sumRange.sumMin
         nextFilters.sumMax = sumRange.sumMax
       }
@@ -825,9 +823,13 @@ export default function App() {
       setPreview(generated[0] ?? null)
       setAnimating(true)
       const fixMsg = plan.fixed.length ? ` · ${plan.fixed.length} fixas` : ''
-      const bankMsg = budgetPlan ? ` · banca ${gamesCount} jogos` : ''
+      const colMsg =
+        plan.columns?.filter((c) => c >= 0).length
+          ? ` · ${plan.columns.filter((c) => c >= 0).length} colunas travadas`
+          : ''
+      const bankMsg = budgetPlan ? ` · banca ok` : ''
       showToast(
-        `${plan.title} · concurso ${target} · ${gamesCount} jogos${fixMsg}${bankMsg}`,
+        `${plan.title} · ${cfg.shortName} · concurso ${target} · ${gamesCount} jogos${fixMsg}${colMsg}${bankMsg}`,
       )
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Falha ao refinar')

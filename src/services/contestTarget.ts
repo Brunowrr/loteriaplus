@@ -1,5 +1,10 @@
 import { LOTTERIES } from '../data/lotteries'
+import type { StrategyId } from '../types/lottery'
 import { minPrizeHits } from './checker'
+import {
+  getRefineProfile,
+  lockSuperSeteColumns,
+} from './refineRules'
 import type { ContestResult, FrequencyStat, GeneratedGame, LotteryId, PrizeFocus } from '../types/lottery'
 
 /** Próximo concurso a jogar a partir do último resultado oficial. */
@@ -38,6 +43,7 @@ export type RefinePlan = {
   mode: RefineMode
   title: string
   hint: string
+  tip?: string
   selected: number[]
   fixed: number[]
   excluded: number[]
@@ -49,8 +55,15 @@ export type RefinePlan = {
   useWheel: boolean
   avoidPopular: boolean
   bestHits: number
-  /** Faixa-alvo (próximo degrau) */
   climbTarget?: number
+  /** Estratégias extras da modalidade no subir faixa */
+  climbStrategies?: StrategyId[]
+  preferSimpleVolume?: boolean
+  /** Extras por modalidade */
+  columns?: number[]
+  clovers?: number[]
+  team?: string
+  month?: string
 }
 
 function hitFrequency(games: GeneratedGame[]): Map<number, number> {
@@ -67,10 +80,42 @@ function hitFrequency(games: GeneratedGame[]): Map<number, number> {
   return score
 }
 
+function bestGame(games: GeneratedGame[]): GeneratedGame {
+  return [...games].sort(
+    (a, b) =>
+      (b.hits ?? 0) - (a.hits ?? 0) ||
+      (b.prized ? 1 : 0) - (a.prized ? 1 : 0),
+  )[0]!
+}
+
+function tierLabel(lotteryId: LotteryId, hits: number): string {
+  const cfg = LOTTERIES[lotteryId]
+  const tier = [...cfg.prizeTiers]
+    .filter((t) => t.hits > 0)
+    .sort((a, b) => b.hits - a.hits)
+    .find((t) => hits >= t.hits)
+  return tier?.label ?? `${hits} acertos`
+}
+
+function fillPool(
+  selected: number[],
+  poolCap: number,
+  sources: number[][],
+  cfgMin: number,
+  cfgMax: number,
+) {
+  for (const src of sources) {
+    for (const n of src) {
+      if (selected.length >= poolCap) return
+      if (n >= cfgMin && n <= cfgMax && !selected.includes(n)) selected.push(n)
+    }
+  }
+}
+
 /**
- * Plano de refino pós-conferência.
+ * Plano de refino pós-conferência — regras individuais por loteria.
  * - near: quase-prêmio (faltou pouco)
- * - climb: já premiou (ex.: 12 na Lotofácil) → sobe faixa fixando o núcleo que bateu
+ * - climb: já premiou → sobe faixa fixando o núcleo que bateu
  * - volume: reforço genérico com cobertura
  */
 export function buildRefinePlan(
@@ -80,79 +125,73 @@ export function buildRefinePlan(
   if (!games.length) return null
   const lotteryId = games[0].lotteryId as LotteryId
   const cfg = LOTTERIES[lotteryId]
+  const profile = getRefineProfile(lotteryId)
   const bestHits = Math.max(0, ...games.map((g) => g.hits ?? 0))
   const prized = games.some((g) => g.prized)
   const minHits = minPrizeHits(lotteryId)
   const topTier = Math.max(...cfg.prizeTiers.map((t) => t.hits))
+  const topLabel = tierLabel(lotteryId, topTier)
+  const minLabel = tierLabel(lotteryId, minHits)
   const pick = cfg.pick
-  const poolCap = Math.min(
-    lotteryId === 'lotofacil' ? 20 : 22,
-    Math.max(pick + 3, cfg.max - cfg.min + 1),
-  )
+  const poolCap = Math.min(profile.poolCap, Math.max(pick + 3, cfg.max - cfg.min + 1))
 
   const scores = hitFrequency(games)
   const ranked = [...scores.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])
-
-  // Hot do histórico para completar pool (números que faltaram no bilhete)
   const hotExtra =
     frequencies
       ?.slice()
       .sort((a, b) => b.count - a.count || a.number - b.number)
       .map((f) => f.number) ?? []
 
-  const isClimb =
-    prized &&
-    bestHits >= minHits &&
-    bestHits < topTier &&
-    (lotteryId === 'lotofacil' || bestHits >= minHits + 1)
+  const climbFloor =
+    profile.climbFloor === 'minPrize' ? minHits : profile.climbFloor
 
-  if (isClimb) {
-    // Núcleo: dezenas que mais bateram — fixa parte do que já funcionou
+  const canClimb =
+    prized &&
+    bestHits >= climbFloor &&
+    bestHits < topTier &&
+    // Lotomania: 0 premiado não sobe faixa
+    !(lotteryId === 'lotomania' && bestHits === 0)
+
+  const star = bestGame(games)
+
+  if (canClimb) {
     const hitOnly = [...scores.entries()]
       .filter(([n]) => games.some((g) => g.hitNumbers?.includes(n)))
       .sort((a, b) => b[1] - a[1] || a[0] - b[0])
       .map(([n]) => n)
 
-    // Lotofácil 12: fixa ~9–10; 13: fixa ~11; 14: fixa ~12
-    const fixCount =
-      lotteryId === 'lotofacil'
-        ? Math.min(hitOnly.length, Math.max(8, bestHits - 3))
-        : Math.min(hitOnly.length, Math.max(2, Math.floor(pick * 0.55)))
-
-    const fixed = hitOnly.slice(0, fixCount)
+    const wantFix = profile.fixCount(bestHits, pick)
+    const fixed =
+      lotteryId === 'supersete'
+        ? []
+        : hitOnly.slice(0, Math.min(hitOnly.length, wantFix))
     const fixedSet = new Set(fixed)
 
     const selected: number[] = [...fixed]
-    for (const n of hitOnly) {
-      if (selected.length >= poolCap) break
-      if (!fixedSet.has(n)) selected.push(n)
-    }
-    for (const [n] of ranked) {
-      if (selected.length >= poolCap) break
-      if (!selected.includes(n)) selected.push(n)
-    }
-    for (const n of hotExtra) {
-      if (selected.length >= poolCap) break
-      if (n >= cfg.min && n <= cfg.max && !selected.includes(n)) selected.push(n)
-    }
+    fillPool(
+      selected,
+      poolCap,
+      [hitOnly.filter((n) => !fixedSet.has(n)), ranked.map(([n]) => n), hotExtra],
+      cfg.min,
+      cfg.max,
+    )
 
     const climbTarget = Math.min(topTier, bestHits + 1)
-    const gamesCount =
-      lotteryId === 'lotofacil'
-        ? Math.min(12, Math.max(8, games.length + 4))
-        : Math.min(10, Math.max(5, games.length + 3))
+    const columns =
+      lotteryId === 'supersete'
+        ? lockSuperSeteColumns(star.numbers, star.hitNumbers)
+        : undefined
 
     return {
       mode: 'climb',
       title: `Subir faixa (${bestHits} → ${climbTarget}+)`,
-      hint:
-        lotteryId === 'lotofacil'
-          ? `Você já premiou com ${bestHits}. Fixamos ${fixed.length} dezenas que bateram e geramos várias cartelas cobrindo o pool — caminho barato para tentar ${climbTarget}/14/15.`
-          : `Núcleo de ${fixed.length} dezenas que bateram + volume com cobertura.`,
+      hint: profile.climbHint(bestHits, climbTarget, fixed.length, topLabel),
+      tip: profile.tip,
       selected,
       fixed,
       excluded: [],
-      gamesCount,
+      gamesCount: profile.gamesClimb(games.length),
       quantity: pick,
       prizeFocus: bestHits >= topTier - 2 ? 'jackpot' : 'balanced',
       hotBias: 0.55,
@@ -161,24 +200,40 @@ export function buildRefinePlan(
       avoidPopular: true,
       bestHits,
       climbTarget,
+      climbStrategies: profile.climbStrategies,
+      preferSimpleVolume: profile.preferSimpleVolume,
+      columns,
+      clovers: lotteryId === 'maismilionaria' ? star.extra?.clovers : undefined,
+      team: lotteryId === 'timemania' ? star.extra?.team : undefined,
+      month: lotteryId === 'diadesorte' ? star.extra?.month : undefined,
     }
   }
 
-  // Quase-prêmio (ex.: 9–10 Lotofácil)
-  if (!prized && bestHits > 0 && (minHits === 0 || bestHits >= minHits - 3)) {
+  // Quase-prêmio
+  const nearThreshold =
+    lotteryId === 'lotomania'
+      ? bestHits > 0 && bestHits < 15 && bestHits >= 15 - profile.nearGap
+      : !prized &&
+        bestHits > 0 &&
+        (minHits === 0 || bestHits >= minHits - profile.nearGap)
+
+  if (nearThreshold) {
     const selected = nearMissPool(games, poolCap)
-    for (const n of hotExtra) {
-      if (selected.length >= poolCap) break
-      if (n >= cfg.min && n <= cfg.max && !selected.includes(n)) selected.push(n)
-    }
+    fillPool(selected, poolCap, [hotExtra], cfg.min, cfg.max)
+    const missing =
+      lotteryId === 'lotomania'
+        ? Math.max(0, 15 - bestHits)
+        : Math.max(0, minHits - bestHits)
+
     return {
       mode: 'near',
       title: `Refinar quase-prêmio (${bestHits} pts)`,
-      hint: `Pool das dezenas que mais bateram · faltaram ~${Math.max(0, minHits - bestHits)} p/ faixa mínima.`,
+      hint: profile.nearHint(bestHits, missing, minLabel),
+      tip: profile.tip,
       selected,
       fixed: [],
       excluded: [],
-      gamesCount: Math.min(10, Math.max(5, games.length + 3)),
+      gamesCount: profile.gamesNear(games.length),
       quantity: pick,
       prizeFocus: 'min',
       hotBias: 0.5,
@@ -186,19 +241,30 @@ export function buildRefinePlan(
       useWheel: lotteryId !== 'lotomania' && lotteryId !== 'supersete',
       avoidPopular: true,
       bestHits,
+      climbStrategies: profile.climbStrategies,
+      preferSimpleVolume: profile.preferSimpleVolume,
+      columns:
+        lotteryId === 'supersete'
+          ? lockSuperSeteColumns(star.numbers, star.hitNumbers)
+          : undefined,
+      clovers: lotteryId === 'maismilionaria' ? star.extra?.clovers : undefined,
+      team: lotteryId === 'timemania' ? star.extra?.team : undefined,
+      month: lotteryId === 'diadesorte' ? star.extra?.month : undefined,
     }
   }
 
   // Volume genérico
   const selected = nearMissPool(games, poolCap)
+  fillPool(selected, poolCap, [hotExtra], cfg.min, cfg.max)
   return {
     mode: 'volume',
     title: 'Refinar com cobertura',
-    hint: 'Mais jogos na mesma cartela + pool do lote anterior.',
+    hint: `Mais jogos na mesma cartela + pool do lote anterior (${cfg.shortName}).`,
+    tip: profile.tip,
     selected,
     fixed: [],
     excluded: [],
-    gamesCount: Math.min(10, Math.max(5, games.length + 3)),
+    gamesCount: profile.gamesVolume(games.length),
     quantity: pick,
     prizeFocus: 'min',
     hotBias: 0.45,
@@ -206,5 +272,14 @@ export function buildRefinePlan(
     useWheel: lotteryId !== 'lotomania' && lotteryId !== 'supersete',
     avoidPopular: true,
     bestHits,
+    climbStrategies: profile.climbStrategies,
+    preferSimpleVolume: profile.preferSimpleVolume,
+    columns:
+      lotteryId === 'supersete'
+        ? lockSuperSeteColumns(star.numbers, star.hitNumbers)
+        : undefined,
+    clovers: lotteryId === 'maismilionaria' ? star.extra?.clovers : undefined,
+    team: lotteryId === 'timemania' ? star.extra?.team : undefined,
+    month: lotteryId === 'diadesorte' ? star.extra?.month : undefined,
   }
 }

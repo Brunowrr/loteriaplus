@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { LOTTERIES } from '../data/lotteries'
 import { formatBRL, ticketUnitPrice } from '../data/pricing'
 import { compareGroupToResult, minPrizeHits } from '../services/checker'
+import { getRefineProfile } from '../services/refineRules'
 import { padNumber } from '../services/math'
 import type { BankrollSettings, PerformanceEntry } from '../services/storage'
 import { copyText, formatGamesText, printGamesSheet } from '../services/volante'
@@ -656,43 +657,40 @@ export function SavedGames({
                             compare.prizedCount === 0 &&
                             compare.missedBy != null &&
                             compare.missedBy > 0 &&
-                            compare.missedBy <= 3 && (
+                            compare.missedBy <= getRefineProfile(lot.lotteryId).nearGap && (
                               <p className="saved-refine-hint">
                                 Quase lá — melhor {compare.bestHits} pts, faltaram{' '}
-                                {compare.missedBy} para a faixa mínima ({compare.minNeeded}). Refine
-                                sobe volume e usa as dezenas que mais bateram.
+                                {compare.missedBy} para a faixa mínima ({compare.minNeeded}).{' '}
+                                <strong>Refinar</strong> sobe volume com as dezenas que mais
+                                bateram ({lot.cfg.shortName}).
                               </p>
                             )}
                           {compare &&
                             compare.prizedCount > 0 &&
                             compare.bestHits <
-                              Math.max(...lot.cfg.prizeTiers.map((t) => t.hits)) && (
+                              Math.max(...lot.cfg.prizeTiers.map((t) => t.hits)) &&
+                            !(lot.lotteryId === 'lotomania' && compare.bestHits === 0) && (
                               <p className="saved-refine-hint is-win">
                                 Premiou com {compare.bestHits} pts
                                 {lot.lotteryId === 'lotofacil'
-                                  ? ` (faixa ${compare.bestHits} acertos)`
+                                  ? ` (faixa ${compare.bestHits})`
                                   : ''}
-                                !{' '}
-                                <strong>Subir faixa</strong> fixa o núcleo que bateu e gera mais
-                                jogos cobertos para mirar{' '}
+                                ! <strong>Subir faixa</strong> usa a regra da{' '}
+                                {lot.cfg.shortName}: fixa o núcleo que bateu e gera mais jogos
+                                para mirar{' '}
                                 {Math.min(
                                   compare.bestHits + 1,
                                   Math.max(...lot.cfg.prizeTiers.map((t) => t.hits)),
                                 )}
-                                +
-                                {lot.lotteryId === 'lotofacil'
-                                  ? ' — na Fácil, vários jogos simples costumam render mais que cartela cara.'
-                                  : '.'}
+                                +.
                               </p>
                             )}
                           {checked &&
-                            lot.lotteryId === 'lotofacil' &&
                             compare &&
-                            compare.bestHits >= minPrizeHits('lotofacil') && (
+                            (compare.prizedCount > 0 ||
+                              compare.bestHits >= minPrizeHits(lot.lotteryId)) && (
                               <p className="saved-climb-tip">
-                                Dica honesta: a chance de 15 é baixíssima; o caminho mais eficiente
-                                é repetir cartela simples em mais jogos (modo Automático com
-                                orçamento).
+                                {getRefineProfile(lot.lotteryId).tip}
                               </p>
                             )}
                         </div>
