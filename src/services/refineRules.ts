@@ -104,7 +104,7 @@ export const REFINE_PROFILES: Record<LotteryId, RefineProfile> = {
     climbHint: (h, t, fixed, top) =>
       `Melhor faixa do lote: ${h} acertos. ${fixed} fixas + cobertura para mirar ${t}+ (${top}).`,
     nearHint: (h, miss, minLabel) =>
-      `Quase ${minLabel} (melhor ${h}). Refino com dezenas que bateram em qualquer sorteio.`,
+      `Quase ${minLabel} (melhor ${h}, faltaram ~${miss}). Refino com dezenas que bateram em qualquer sorteio.`,
   },
 
   diadesorte: {
