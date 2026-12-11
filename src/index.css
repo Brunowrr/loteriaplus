@@ -3972,6 +3972,11 @@ a {
   color: var(--muted);
 }
 
+.bank-cap-hint {
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 .bank-cap-line.is-bad,
 .bank-alert {
   color: #ffb0b8;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BASE_TICKET_PRICE, formatBRL, ticketUnitPrice } from '../data/pricing'
 import { LOTTERIES } from '../data/lotteries'
-import { planPrizeBudget } from '../services/budget'
+import { formatMoneyInput, parseMoneyBR, planPrizeBudget } from '../services/budget'
 import { formatPercent } from '../services/math'
 import { formatOddsRatio } from '../services/probability'
 import {
@@ -16,6 +16,7 @@ type Props = {
   lotteryId: LotteryId
   filters: GameFilters
   nextContest?: number
+  /** Só aviso de banca — não limita o valor digitado */
   spendCap?: number
   onRun: (plan: {
     pick: number
@@ -25,13 +26,6 @@ type Props = {
   }) => void
   busy?: boolean
   embedded?: boolean
-}
-
-function parseMoney(raw: string): number {
-  const cleaned = raw.replace(',', '.').replace(/[^\d.]/g, '')
-  if (!cleaned) return 0
-  const n = Number(cleaned)
-  return Number.isFinite(n) ? n : 0
 }
 
 export function AutoDailyPanel({
@@ -47,43 +41,36 @@ export function AutoDailyPanel({
   const basePrice = BASE_TICKET_PRICE[lotteryId]
   const unitSimple = ticketUnitPrice(lotteryId, cfg.pick)
   const defaultBudget = Math.max(Math.ceil(unitSimple * 5), unitSimple)
-  const [budgetText, setBudgetText] = useState(String(defaultBudget))
+  const [budgetText, setBudgetText] = useState(formatMoneyInput(defaultBudget))
   const [focus, setFocus] = useState<PrizeFocus>(filters.prizeFocus ?? 'min')
   const [remindHour, setRemindHour] = useState(10)
   const [agenda, setAgenda] = useState<AgendaItem[]>(() => loadAgenda())
 
-  const budget = parseMoney(budgetText)
+  const budget = parseMoneyBR(budgetText)
 
   useEffect(() => {
     const base = Math.max(Math.ceil(unitSimple * 5), unitSimple)
-    const capped =
-      spendCap != null && Number.isFinite(spendCap) && spendCap > 0
-        ? Math.min(base, spendCap)
-        : base
-    const start = Math.max(unitSimple, capped)
-    setBudgetText(String(Number(start.toFixed(2))))
+    setBudgetText(formatMoneyInput(base))
     setFocus(filters.prizeFocus ?? 'min')
-  }, [lotteryId, unitSimple, filters.prizeFocus]) // spendCap não reseta enquanto digita
+  }, [lotteryId, unitSimple, filters.prizeFocus])
 
   useEffect(() => {
     const saved = agenda.find((a) => a.lotteryId === lotteryId)
     if (saved) {
-      setBudgetText(String(saved.budget))
+      setBudgetText(formatMoneyInput(saved.budget))
       setFocus(saved.focus)
       setRemindHour(saved.remindHour)
     }
   }, [lotteryId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const effectiveBudget =
-    spendCap != null && spendCap > 0 ? Math.min(budget, spendCap) : budget
-
+  // Valor digitado manda — banca só avisa
   const plan = useMemo(
-    () => planPrizeBudget(lotteryId, effectiveBudget, focus),
-    [lotteryId, effectiveBudget, focus],
+    () => planPrizeBudget(lotteryId, budget, focus),
+    [lotteryId, budget, focus],
   )
 
   const maxGamesSimple =
-    unitSimple > 0 ? Math.max(0, Math.floor(effectiveBudget / unitSimple)) : 0
+    unitSimple > 0 ? Math.max(0, Math.floor(budget / unitSimple)) : 0
 
   const item = agenda.find((a) => a.lotteryId === lotteryId)
   const dueSoon =
@@ -91,22 +78,17 @@ export function AutoDailyPanel({
     nextContest != null &&
     item.targetContest != null &&
     item.targetContest <= nextContest
-  const overCap = spendCap != null && budget > spendCap + 0.01
+  const overCap = spendCap != null && spendCap >= 0 && budget > spendCap + 0.01
 
   const quickAmounts = useMemo(() => {
-    const caps =
-      spendCap != null && spendCap > 0
-        ? [unitSimple, unitSimple * 3, unitSimple * 5, unitSimple * 10, spendCap]
-        : [unitSimple, unitSimple * 3, unitSimple * 5, unitSimple * 10, 50, 100]
-    return [...new Set(caps.map((v) => Number(Math.max(unitSimple, v).toFixed(2))))]
-      .filter((v) => spendCap == null || spendCap <= 0 || v <= spendCap + 0.01)
-      .slice(0, 5)
-  }, [unitSimple, spendCap])
+    const caps = [unitSimple, unitSimple * 5, 50, 100, 500, 1000]
+    return [...new Set(caps.map((v) => Number(Math.max(unitSimple, v).toFixed(2))))].slice(0, 6)
+  }, [unitSimple])
 
   function saveToAgenda() {
     const next = upsertAgendaItem({
       lotteryId,
-      budget: effectiveBudget,
+      budget,
       focus,
       targetContest: nextContest,
       enabled: true,
@@ -145,7 +127,9 @@ export function AutoDailyPanel({
 
       {spendCap != null && (
         <p className={`bank-cap-line ${spendCap < unitSimple ? 'is-bad' : ''}`}>
-          Disponível: <strong>{formatBRL(Math.max(0, spendCap))}</strong>
+          Banca disponível neste concurso:{' '}
+          <strong>{formatBRL(Math.max(0, spendCap))}</strong>
+          <span className="bank-cap-hint"> (aviso — não trava o valor)</span>
         </p>
       )}
 
@@ -178,11 +162,16 @@ export function AutoDailyPanel({
             enterKeyHint="done"
             autoComplete="off"
             value={budgetText}
-            onChange={(e) => setBudgetText(e.target.value)}
-            onBlur={() => {
-              if (budget > 0) setBudgetText(String(Number(budget.toFixed(2))))
+            onChange={(e) => {
+              // Permite dígitos, ponto e vírgula
+              const next = e.target.value.replace(/[^\d.,]/g, '')
+              setBudgetText(next)
             }}
-            placeholder={String(unitSimple)}
+            onBlur={() => {
+              if (budget > 0) setBudgetText(formatMoneyInput(budget))
+              else setBudgetText('')
+            }}
+            placeholder={formatMoneyInput(unitSimple) || '0,00'}
           />
         </div>
       </label>
@@ -193,7 +182,7 @@ export function AutoDailyPanel({
             key={v}
             type="button"
             className={`budget-quick-chip ${Math.abs(budget - v) < 0.01 ? 'is-on' : ''}`}
-            onClick={() => setBudgetText(String(v))}
+            onClick={() => setBudgetText(formatMoneyInput(v))}
           >
             {formatBRL(v)}
           </button>
@@ -230,8 +219,8 @@ export function AutoDailyPanel({
               </div>
             </div>
             <p className="budget-live-hint">
-              Com {formatBRL(effectiveBudget)} cabem até {maxGamesSimple} jogo(s) simples · plano
-              escolhe o melhor encaixe
+              Com {formatBRL(budget)} cabem {maxGamesSimple} jogo(s) simples · plano usa o melhor
+              encaixe no valor
             </p>
           </>
         ) : (
@@ -243,20 +232,21 @@ export function AutoDailyPanel({
 
       {overCap && (
         <p className="bank-alert">
-          Acima do disponível — calculando com {formatBRL(effectiveBudget)}.
+          Acima da banca deste concurso ({formatBRL(spendCap ?? 0)}) — mesmo assim gera com{' '}
+          {formatBRL(budget)}.
         </p>
       )}
 
       <button
         type="button"
         className="btn btn-primary budget-generate-btn"
-        disabled={!plan || busy || (spendCap != null && spendCap < unitSimple)}
+        disabled={!plan || busy}
         onClick={() =>
           plan &&
           onRun({
             pick: plan.pick,
             gamesCount: plan.gamesCount,
-            budget: effectiveBudget,
+            budget,
             focus,
           })
         }
@@ -291,7 +281,7 @@ export function AutoDailyPanel({
         </div>
         {item?.enabled && (
           <p className={`agenda-status ${dueSoon ? 'is-due' : ''}`}>
-            Agenda: R$ {item.budget.toFixed(2)} · {item.focus}
+            Agenda: {formatBRL(item.budget)} · {item.focus}
             {item.targetContest != null ? ` · concurso ${item.targetContest}` : ''}
             {' · '}~{String(item.remindHour).padStart(2, '0')}:00
             {item.note ? ` · ${item.note}` : ''}
@@ -304,7 +294,7 @@ export function AutoDailyPanel({
               .filter((a) => a.enabled && a.lotteryId !== lotteryId)
               .map((a) => (
                 <li key={a.lotteryId}>
-                  {LOTTERIES[a.lotteryId].shortName}: R$ {a.budget.toFixed(0)}
+                  {LOTTERIES[a.lotteryId].shortName}: {formatBRL(a.budget)}
                   {a.targetContest != null ? ` · #${a.targetContest}` : ''}
                 </li>
               ))}

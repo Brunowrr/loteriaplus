@@ -499,7 +499,8 @@ export default function App() {
         prizeFocus: plan.focus,
         coverage: true,
         avoidPopular: true,
-        useWheel: plan.gamesCount >= 3,
+        // Wheel em lote grande trava o app — só até ~20 jogos
+        useWheel: plan.gamesCount >= 3 && plan.gamesCount <= 20,
         hotBias: Math.max(0.45, filters.hotBias),
         ...(sumRange
           ? { sumMin: sumRange.sumMin, sumMax: sumRange.sumMax, sumUserOverride: false }
