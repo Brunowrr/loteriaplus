@@ -54,8 +54,18 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
+}
+
+/* iOS zooms inputs under 16px on focus — keep app locked */
+@media (max-width: 720px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 button {
