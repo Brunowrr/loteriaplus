@@ -32,10 +32,17 @@ body,
   min-height: 100%;
 }
 
+html {
+  touch-action: manipulation;
+  -ms-touch-action: manipulation;
+}
+
 body {
   margin: 0;
   font-family: var(--font);
   color: var(--text);
+  touch-action: manipulation;
+  overscroll-behavior-y: none;
   background:
     radial-gradient(1200px 600px at 10% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 55%),
     radial-gradient(900px 500px at 90% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 50%),
@@ -1826,6 +1833,120 @@ a {
   color: var(--text);
   font: inherit;
   outline: none;
+}
+
+.boost-budget-field {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.boost-budget-field .boost-budget-input {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  padding: 0 14px;
+  font-size: 1.15rem;
+}
+
+.boost-budget-field .boost-budget-input input {
+  width: 100%;
+  flex: 1;
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-family: var(--display);
+}
+
+.boost-currency {
+  color: var(--accent-2);
+  font-weight: 800;
+}
+
+.budget-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.budget-quick-chip {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 8px 12px;
+  min-height: 36px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.budget-quick-chip.is-on {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: #fff;
+}
+
+.budget-live-card {
+  margin: 8px 0 12px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, rgba(0, 0, 0, 0.22));
+}
+
+.budget-live-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.budget-live-main strong {
+  font-family: var(--display);
+  font-size: 1.8rem;
+  line-height: 1;
+  color: #fff;
+}
+
+.budget-live-main span {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.budget-live-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.budget-live-grid span {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.budget-live-grid em {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.budget-live-hint {
+  margin: 8px 0 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.budget-generate-btn {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 4px;
 }
 
 .boost-plan {

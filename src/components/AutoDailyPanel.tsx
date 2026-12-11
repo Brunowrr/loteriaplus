@@ -16,7 +16,6 @@ type Props = {
   lotteryId: LotteryId
   filters: GameFilters
   nextContest?: number
-  /** Quanto ainda pode gastar (min da banca restante e teto do concurso) */
   spendCap?: number
   onRun: (plan: {
     pick: number
@@ -26,6 +25,13 @@ type Props = {
   }) => void
   busy?: boolean
   embedded?: boolean
+}
+
+function parseMoney(raw: string): number {
+  const cleaned = raw.replace(',', '.').replace(/[^\d.]/g, '')
+  if (!cleaned) return 0
+  const n = Number(cleaned)
+  return Number.isFinite(n) ? n : 0
 }
 
 export function AutoDailyPanel({
@@ -40,11 +46,13 @@ export function AutoDailyPanel({
   const cfg = LOTTERIES[lotteryId]
   const basePrice = BASE_TICKET_PRICE[lotteryId]
   const unitSimple = ticketUnitPrice(lotteryId, cfg.pick)
-  const defaultBudget = Math.max(35, Math.ceil(unitSimple * 5))
-  const [budget, setBudget] = useState(defaultBudget)
+  const defaultBudget = Math.max(Math.ceil(unitSimple * 5), unitSimple)
+  const [budgetText, setBudgetText] = useState(String(defaultBudget))
   const [focus, setFocus] = useState<PrizeFocus>(filters.prizeFocus ?? 'min')
   const [remindHour, setRemindHour] = useState(10)
   const [agenda, setAgenda] = useState<AgendaItem[]>(() => loadAgenda())
+
+  const budget = parseMoney(budgetText)
 
   useEffect(() => {
     const base = Math.max(Math.ceil(unitSimple * 5), unitSimple)
@@ -52,16 +60,15 @@ export function AutoDailyPanel({
       spendCap != null && Number.isFinite(spendCap) && spendCap > 0
         ? Math.min(base, spendCap)
         : base
-    setBudget(Math.max(unitSimple, capped))
+    const start = Math.max(unitSimple, capped)
+    setBudgetText(String(Number(start.toFixed(2))))
     setFocus(filters.prizeFocus ?? 'min')
-  }, [lotteryId, unitSimple, filters.prizeFocus, spendCap])
+  }, [lotteryId, unitSimple, filters.prizeFocus]) // spendCap não reseta enquanto digita
 
   useEffect(() => {
     const saved = agenda.find((a) => a.lotteryId === lotteryId)
     if (saved) {
-      const capped =
-        spendCap != null && spendCap > 0 ? Math.min(saved.budget, spendCap) : saved.budget
-      setBudget(Math.max(unitSimple, capped))
+      setBudgetText(String(saved.budget))
       setFocus(saved.focus)
       setRemindHour(saved.remindHour)
     }
@@ -74,6 +81,10 @@ export function AutoDailyPanel({
     () => planPrizeBudget(lotteryId, effectiveBudget, focus),
     [lotteryId, effectiveBudget, focus],
   )
+
+  const maxGamesSimple =
+    unitSimple > 0 ? Math.max(0, Math.floor(effectiveBudget / unitSimple)) : 0
+
   const item = agenda.find((a) => a.lotteryId === lotteryId)
   const dueSoon =
     item?.enabled &&
@@ -81,6 +92,16 @@ export function AutoDailyPanel({
     item.targetContest != null &&
     item.targetContest <= nextContest
   const overCap = spendCap != null && budget > spendCap + 0.01
+
+  const quickAmounts = useMemo(() => {
+    const caps =
+      spendCap != null && spendCap > 0
+        ? [unitSimple, unitSimple * 3, unitSimple * 5, unitSimple * 10, spendCap]
+        : [unitSimple, unitSimple * 3, unitSimple * 5, unitSimple * 10, 50, 100]
+    return [...new Set(caps.map((v) => Number(Math.max(unitSimple, v).toFixed(2))))]
+      .filter((v) => spendCap == null || spendCap <= 0 || v <= spendCap + 0.01)
+      .slice(0, 5)
+  }, [unitSimple, spendCap])
 
   function saveToAgenda() {
     const next = upsertAgendaItem({
@@ -116,19 +137,15 @@ export function AutoDailyPanel({
       </div>
       <p className="boost-honest">
         Simples ({cfg.pick} dez.): <strong>{formatBRL(basePrice)}</strong>
-        {plan && plan.pick !== cfg.pick ? ` · plano: ${formatBRL(plan.unitPrice)}` : ''}
-        {' · '}histórico + filtros recomendados
         {nextContest != null ? ` · próximo concurso ${nextContest}` : ''}
       </p>
       <p className="auto-disclaimer">
-        Organização + matemática combinatória — sem garantia de lucro. Prefira vários jogos
-        simples dentro da banca.
+        Digite o valor — a quantidade de jogos se ajusta na hora.
       </p>
 
       {spendCap != null && (
         <p className={`bank-cap-line ${spendCap < unitSimple ? 'is-bad' : ''}`}>
-          Disponível agora: <strong>{formatBRL(Math.max(0, spendCap))}</strong>
-          {spendCap < unitSimple ? ' · banca/teto esgotado' : ' (banca restante ∩ teto do concurso)'}
+          Disponível: <strong>{formatBRL(Math.max(0, spendCap))}</strong>
         </p>
       )}
 
@@ -151,56 +168,101 @@ export function AutoDailyPanel({
         ))}
       </div>
 
-      <div className="boost-budget-row">
-        <label className="boost-budget-input">
-          R$
+      <label className="boost-budget-field">
+        <span>Quanto quer gastar</span>
+        <div className="boost-budget-input">
+          <span className="boost-currency">R$</span>
           <input
-            type="number"
-            min={unitSimple}
-            step={0.5}
-            value={budget}
-            onChange={(e) => setBudget(Number(e.target.value) || 0)}
+            type="text"
+            inputMode="decimal"
+            enterKeyHint="done"
+            autoComplete="off"
+            value={budgetText}
+            onChange={(e) => setBudgetText(e.target.value)}
+            onBlur={() => {
+              if (budget > 0) setBudgetText(String(Number(budget.toFixed(2))))
+            }}
+            placeholder={String(unitSimple)}
           />
-        </label>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={!plan || busy || (spendCap != null && spendCap < unitSimple)}
-          onClick={() =>
-            plan &&
-            onRun({
-              pick: plan.pick,
-              gamesCount: plan.gamesCount,
-              budget: effectiveBudget,
-              focus,
-            })
-          }
-        >
-          Gerar lote do dia
-        </button>
+        </div>
+      </label>
+
+      <div className="budget-quick-row" aria-label="Atalhos de valor">
+        {quickAmounts.map((v) => (
+          <button
+            key={v}
+            type="button"
+            className={`budget-quick-chip ${Math.abs(budget - v) < 0.01 ? 'is-on' : ''}`}
+            onClick={() => setBudgetText(String(v))}
+          >
+            {formatBRL(v)}
+          </button>
+        ))}
+      </div>
+
+      <div className="budget-live-card" aria-live="polite">
+        {plan ? (
+          <>
+            <div className="budget-live-main">
+              <strong>{plan.gamesCount}</strong>
+              <span>jogo(s)</span>
+            </div>
+            <div className="budget-live-grid">
+              <div>
+                <span>Cartela</span>
+                <em>
+                  {plan.pick} dez. · {formatBRL(plan.unitPrice)}
+                </em>
+              </div>
+              <div>
+                <span>Total</span>
+                <em>{formatBRL(plan.totalCost)}</em>
+              </div>
+              <div>
+                <span>Sobra</span>
+                <em>{formatBRL(plan.leftover)}</em>
+              </div>
+              <div>
+                <span>Chance</span>
+                <em>
+                  ~{formatPercent(plan.anyPrize * 100)} ({formatOddsRatio(plan.anyPrize)})
+                </em>
+              </div>
+            </div>
+            <p className="budget-live-hint">
+              Com {formatBRL(effectiveBudget)} cabem até {maxGamesSimple} jogo(s) simples · plano
+              escolhe o melhor encaixe
+            </p>
+          </>
+        ) : (
+          <p className="boost-plan muted">
+            Digite pelo menos {formatBRL(unitSimple)} (aposta mínima).
+          </p>
+        )}
       </div>
 
       {overCap && (
-        <p className="bank-alert">Orçamento acima do disponível — usando {formatBRL(effectiveBudget)}.</p>
-      )}
-
-      {plan ? (
-        <div className="boost-plan auto-price-breakdown">
-          <p>
-            Conta: <strong>{plan.gamesCount}</strong> jogo(s) ×{' '}
-            <strong>{formatBRL(plan.unitPrice)}</strong> ({plan.pick} dez.) ={' '}
-            <strong>{formatBRL(plan.totalCost)}</strong>
-            {plan.leftover > 0.05 ? ` · sobra ${formatBRL(plan.leftover)}` : ''}
-          </p>
-          <p>
-            Chance math ~{formatPercent(plan.anyPrize * 100)} ({formatOddsRatio(plan.anyPrize)})
-          </p>
-        </div>
-      ) : (
-        <p className="boost-plan muted">
-          Orçamento abaixo da aposta mínima ({formatBRL(unitSimple)}).
+        <p className="bank-alert">
+          Acima do disponível — calculando com {formatBRL(effectiveBudget)}.
         </p>
       )}
+
+      <button
+        type="button"
+        className="btn btn-primary budget-generate-btn"
+        disabled={!plan || busy || (spendCap != null && spendCap < unitSimple)}
+        onClick={() =>
+          plan &&
+          onRun({
+            pick: plan.pick,
+            gamesCount: plan.gamesCount,
+            budget: effectiveBudget,
+            focus,
+          })
+        }
+      >
+        Gerar {plan ? `${plan.gamesCount} jogo(s)` : 'lote'}
+      </button>
 
       <details className="agenda-box">
         <summary className="agenda-summary">Agenda e lembrete</summary>
