@@ -106,11 +106,27 @@ export default function App() {
   const [recommendForecast, setRecommendForecast] = useState<RecommendForecast | null>(null)
   const [buildStep, setBuildStep] = useState<1 | 2 | 3 | 4>(1)
   const [showBuildGuide, setShowBuildGuide] = useState(false)
+  const [simOpen, setSimOpen] = useState(false)
   const drawPanelRef = useRef<HTMLDivElement | null>(null)
 
   const radar = useMemo(
     () => buildDrawRadar(lotteryId, history, frequencies),
     [lotteryId, history, frequencies],
+  )
+
+  const favorite = useMemo(() => loadFavorite(lotteryId), [lotteryId, filters.gamesCount, recommendForecast])
+
+  const advancedTools = useMemo(
+    () =>
+      [
+        ['stats', 'Estatística'],
+        ['sieve', 'Peneira'],
+        ['chance', 'Chance'],
+        ['boost', 'Premiação'],
+        ['cover', 'Fechamento'],
+        ['radar', 'Radar'],
+      ] as const,
+    [],
   )
 
   useEffect(() => {
@@ -1030,9 +1046,12 @@ export default function App() {
 
       <LotteryPicker value={lotteryId} onChange={handleLotteryChange} />
 
-      {(tab === 'gerar' || tab === 'premios') && history.length > 0 && (
-        <RecentDrawsStrip lotteryId={lotteryId} history={history} limit={isMobile ? 6 : 10} />
-      )}
+      {(tab === 'gerar' || tab === 'premios') &&
+        history.length > 0 &&
+        !showBuildGuide &&
+        !isMobile && (
+          <RecentDrawsStrip lotteryId={lotteryId} history={history} limit={10} />
+        )}
 
       {tab === 'gerar' && showBuildGuide && (
         <BuildGameBar
@@ -1048,68 +1067,78 @@ export default function App() {
             handleGenerate()
             setBuildStep(4)
           }}
-          onSimulate={() => {
-            setGerarMode('advanced')
-            setAdvancedTool('sim')
-            setBuildStep(4)
-          }}
+          onOpenSimulator={() => setSimOpen(true)}
           canGenerate={filters.selected.length + filters.fixed.length >= filters.quantity}
           hasGames={pendingGames.length > 0 || oddsGames.some((g) => g.lotteryId === lotteryId)}
+          gamesCount={filters.gamesCount}
+          onGamesCount={(n) => setFilters((prev) => ({ ...prev, gamesCount: n }))}
+          onClose={() => setShowBuildGuide(false)}
         />
       )}
 
       {tab === 'gerar' && (
         <div className={`gerar-wrap mode-${gerarMode} ${lotteryId === 'lotomania' ? 'gerar-mania' : ''}`}>
-          {isMobile && gerarMode === 'auto' && (
-            <div className="quick-play-banner">
-              <div>
-                <strong>Jogar rápido</strong>
-                <p>
-                  {config.shortName || config.name}
-                  {contest ? ` · concurso ${nextContestNumber(contest)}` : ''} · ajuste o valor e
-                  gere o lote
-                </p>
-              </div>
+          <div className="gerar-toolbar">
+            <div className="gerar-mode-bar" role="tablist" aria-label="Modo de geração">
+              {(
+                [
+                  ['auto', 'Rápido'],
+                  ['manual', 'Volante'],
+                  ['advanced', 'Avançado'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={gerarMode === id}
+                  className={`gerar-mode-chip ${gerarMode === id ? 'is-on' : ''}`}
+                  onClick={() => {
+                    setGerarMode(id)
+                    setFiltersExpanded(id === 'advanced')
+                    if (id !== 'advanced') setShowBuildGuide(false)
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          )}
-
-          <div className="gerar-mode-bar" role="tablist" aria-label="Modo de geração">
-            {(
-              [
-                ['auto', 'Rápido'],
-                ['manual', 'Volante'],
-                ['advanced', 'Avançado'],
-              ] as const
-            ).map(([id, label]) => (
+            <div className="gerar-extra-actions">
               <button
-                key={id}
                 type="button"
-                role="tab"
-                aria-selected={gerarMode === id}
-                className={`gerar-mode-chip ${gerarMode === id ? 'is-on' : ''}`}
+                className={`btn btn-secondary btn-sm ${showBuildGuide ? 'is-on' : ''}`}
                 onClick={() => {
-                  setGerarMode(id)
-                  setFiltersExpanded(id === 'advanced')
+                  setShowBuildGuide((v) => !v)
+                  setGerarMode('advanced')
+                  setFiltersExpanded(true)
+                  setBuildStep(1)
                 }}
               >
-                {label}
+                {showBuildGuide ? 'Fechar guia' : 'Guia'}
               </button>
-            ))}
-            <button
-              type="button"
-              className={`gerar-mode-chip ${showBuildGuide ? 'is-on' : ''}`}
-              onClick={() => {
-                setShowBuildGuide((v) => !v)
-                setGerarMode('advanced')
-                setFiltersExpanded(true)
-                setBuildStep(1)
-              }}
-            >
-              Montar
-            </button>
-            <button type="button" className="gerar-mode-chip" onClick={handleLoadFavorite}>
-              Favorito
-            </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!favorite}
+                title={
+                  favorite
+                    ? `Carrega a última estratégia recomendada (${favorite.label})`
+                    : 'Salva automaticamente quando você usa Recomendado / Analisar histórico'
+                }
+                onClick={handleLoadFavorite}
+              >
+                Favorito
+              </button>
+              {(pendingGames.length > 0 || oddsGames.some((g) => g.lotteryId === lotteryId)) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSimOpen(true)}
+                >
+                  Simular
+                </button>
+              )}
+            </div>
           </div>
 
           <div className={`layout ${lotteryId === 'lotomania' ? 'layout-mania' : ''} layout-${gerarMode}`}>
@@ -1297,31 +1326,44 @@ export default function App() {
                     }}
                   />
 
-                  {gerarMode === 'advanced' && (
+                  {gerarMode === 'advanced' && !showBuildGuide && (
                     <>
                       <div className="advanced-tool-bar" role="tablist" aria-label="Ferramentas avançadas">
-                        {(
-                          [
-                            ['stats', 'Estatística'],
-                            ['sieve', 'Peneira'],
-                            ['sim', 'Simular'],
-                            ['chance', 'Chance'],
-                            ['boost', 'Premiação'],
-                            ['cover', 'Fechamento'],
-                            ['radar', 'Radar'],
-                          ] as const
-                        ).map(([id, label]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            role="tab"
-                            aria-selected={advancedTool === id}
-                            className={`gerar-mode-chip ${advancedTool === id ? 'is-on' : ''}`}
-                            onClick={() => setAdvancedTool(id)}
-                          >
-                            {label}
-                          </button>
-                        ))}
+                        {isMobile ? (
+                          <label className="advanced-tool-select">
+                            <span>Ferramenta</span>
+                            <select
+                              value={advancedTool === 'sim' ? 'stats' : advancedTool}
+                              onChange={(e) => setAdvancedTool(e.target.value as AdvancedTool)}
+                            >
+                              {advancedTools.map(([id, label]) => (
+                                <option key={id} value={id}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          advancedTools.map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              role="tab"
+                              aria-selected={advancedTool === id}
+                              className={`gerar-mode-chip ${advancedTool === id ? 'is-on' : ''}`}
+                              onClick={() => setAdvancedTool(id)}
+                            >
+                              {label}
+                            </button>
+                          ))
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setSimOpen(true)}
+                        >
+                          Simular
+                        </button>
                       </div>
                       {advancedTool === 'stats' && (
                         <StatsProjectionPanel
@@ -1366,14 +1408,6 @@ export default function App() {
                             pickManyNumbers(selected)
                             setFiltersExpanded(true)
                           }}
-                        />
-                      )}
-                      {advancedTool === 'sim' && (
-                        <LotSimulator
-                          key={`sim-${lotteryId}`}
-                          lotteryId={lotteryId}
-                          games={pendingGames.length ? pendingGames : oddsGames}
-                          history={history}
                         />
                       )}
                       {advancedTool === 'sieve' && (
@@ -1564,6 +1598,39 @@ export default function App() {
       )}
 
       {toast && <div className="toast">{toast}</div>}
+
+      {simOpen && (
+        <div
+          className="sim-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSimOpen(false)
+          }}
+        >
+          <div
+            className="sim-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Simulador de lote"
+          >
+            <div className="sim-modal-head">
+              <div>
+                <strong>Simulador</strong>
+                <span>Testa o lote nos resultados oficiais — calibra expectativa</span>
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSimOpen(false)}>
+                Fechar
+              </button>
+            </div>
+            <LotSimulator
+              key={`sim-modal-${lotteryId}`}
+              lotteryId={lotteryId}
+              games={pendingGames.length ? pendingGames : oddsGames}
+              history={history}
+            />
+          </div>
+        </div>
+      )}
 
       <nav className="mobile-bottom-nav" aria-label="Navegação principal">
         <button
