@@ -29,6 +29,8 @@ npm run build
 npm run preview
 ```
 
-## Publicar no GitHub Pages
+## GitHub Pages
 
-Ver [DEPLOY.md](./DEPLOY.md). Ainda não é obrigatório — o sistema já está no estágio de uso local.
+Live: https://brunowrr.github.io/loteriaplus/
+
+Build local atualiza `docs/` (`npm run build`). Detalhes em [DEPLOY.md](./DEPLOY.md).
