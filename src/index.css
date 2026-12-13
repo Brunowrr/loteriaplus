@@ -303,7 +303,7 @@ a {
 
 .gerar-mode-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   padding: 4px;
   border-radius: 14px;
@@ -311,6 +311,13 @@ a {
   background: color-mix(in srgb, var(--panel-solid) 72%, transparent);
   width: fit-content;
   max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.gerar-mode-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .gerar-mode-chip {
@@ -4404,8 +4411,9 @@ a {
   }
 
   .gerar-mode-chip {
-    flex: 1;
+    flex: 0 0 auto;
     text-align: center;
+    white-space: nowrap;
   }
 
   .topbar {
@@ -4819,8 +4827,12 @@ a {
 
   .gerar-mode-chip {
     min-height: 42px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     font-size: 0.85rem;
+  }
+
+  .side-stack {
+    scroll-margin-top: 72px;
   }
 
   .number-grid {

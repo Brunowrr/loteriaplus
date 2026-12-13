@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { LoginScreen } from './components/LoginScreen'
 import { PwaHint } from './components/PwaHint'
 import { DrawAnimation } from './components/DrawAnimation'
@@ -106,11 +106,22 @@ export default function App() {
   const [recommendForecast, setRecommendForecast] = useState<RecommendForecast | null>(null)
   const [buildStep, setBuildStep] = useState<1 | 2 | 3 | 4>(1)
   const [showBuildGuide, setShowBuildGuide] = useState(false)
+  const drawPanelRef = useRef<HTMLDivElement | null>(null)
 
   const radar = useMemo(
     () => buildDrawRadar(lotteryId, history, frequencies),
     [lotteryId, history, frequencies],
   )
+
+  useEffect(() => {
+    if (!pendingGames.length) return
+    const node = drawPanelRef.current
+    if (!node) return
+    const id = window.setTimeout(() => {
+      node.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 80)
+    return () => window.clearTimeout(id)
+  }, [pendingGames])
 
   const config = LOTTERIES[lotteryId]
   const themeStyle = useMemo(
@@ -1107,7 +1118,7 @@ export default function App() {
                 <div className="section panel">
                   <div className="section-head">
                     <div>
-                      <h2 className="lottery-title">
+                      <h2 className="lottery-title" aria-label={config.name}>
                         <span className="lottery-title-logo" style={{ ['--lot' as string]: config.color }}>
                           <LotteryLogo id={config.id} name={config.name} />
                         </span>
@@ -1182,7 +1193,7 @@ export default function App() {
                 <div className="section panel auto-hero">
                   <div className="section-head">
                     <div>
-                      <h2 className="lottery-title">
+                      <h2 className="lottery-title" aria-label={config.name}>
                         <span className="lottery-title-logo" style={{ ['--lot' as string]: config.color }}>
                           <LotteryLogo id={config.id} name={config.name} />
                         </span>
@@ -1228,7 +1239,10 @@ export default function App() {
               )}
             </div>
 
-            <div className={`stack side-stack ${isMobile && !pendingGames.length && gerarMode !== 'advanced' ? 'mobile-collapsed' : ''}`}>
+            <div
+              ref={drawPanelRef}
+              className={`stack side-stack ${isMobile && !pendingGames.length && gerarMode !== 'advanced' ? 'mobile-collapsed' : ''}`}
+            >
               {isMobile && !pendingGames.length && gerarMode !== 'advanced' ? (
                 <details
                   className="mobile-extras"
