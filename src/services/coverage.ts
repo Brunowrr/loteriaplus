@@ -114,9 +114,11 @@ export function suggestedWheelPoolSize(lotteryId: LotteryId, pick: number): numb
   const span = cfg.max - cfg.min + 1
   if (lotteryId === 'lotofacil') return Math.min(25, Math.max(pick + 3, 18))
   if (lotteryId === 'megasena' || lotteryId === 'duplasena' || lotteryId === 'maismilionaria') {
-    return Math.min(span, pick + 6)
+    return Math.min(span, Math.max(pick + 6, Math.round(span * 0.35)))
   }
-  if (lotteryId === 'quina' || lotteryId === 'timemania') return Math.min(span, pick + 10)
+  if (lotteryId === 'quina' || lotteryId === 'timemania') {
+    return Math.min(span, Math.max(pick + 10, Math.round(span * 0.35)))
+  }
   if (lotteryId === 'diadesorte') return Math.min(span, pick + 5)
   return Math.min(span, Math.max(pick + 4, Math.round(pick * 1.4)))
 }

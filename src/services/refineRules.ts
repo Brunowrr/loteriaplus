@@ -62,7 +62,7 @@ export const REFINE_PROFILES: Record<LotteryId, RefineProfile> = {
     gamesClimb: (n) => clampGames(n + 4, 6, 12),
     gamesNear: (n) => clampGames(n + 3, 5, 10),
     gamesVolume: (n) => clampGames(n + 3, 5, 10),
-    climbStrategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+    climbStrategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
     preferSimpleVolume: true,
     tip: 'Quadra→Quina→Sena: fixe o núcleo que bateu e varie 2–3 dezenas. Volume de jogos simples costuma ser mais eficiente que múltipla cara.',
     climbHint: (h, t, fixed, top) =>
@@ -80,7 +80,7 @@ export const REFINE_PROFILES: Record<LotteryId, RefineProfile> = {
     gamesClimb: (n) => clampGames(n + 4, 6, 12),
     gamesNear: (n) => clampGames(n + 3, 5, 10),
     gamesVolume: (n) => clampGames(n + 3, 5, 10),
-    climbStrategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+    climbStrategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
     preferSimpleVolume: true,
     tip: 'Duque→Terno→Quadra→Quina: suba um degrau por vez fixando o que já acertou e espalhando o restante no 1–80.',
     climbHint: (h, t, fixed, top) =>
@@ -98,7 +98,7 @@ export const REFINE_PROFILES: Record<LotteryId, RefineProfile> = {
     gamesClimb: (n) => clampGames(n + 4, 6, 12),
     gamesNear: (n) => clampGames(n + 3, 5, 10),
     gamesVolume: (n) => clampGames(n + 3, 5, 10),
-    climbStrategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+    climbStrategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
     preferSimpleVolume: true,
     tip: 'Dois sorteios: o refino usa o melhor resultado do lote. Mesma lógica da Mega — núcleo fixo + volume.',
     climbHint: (h, t, fixed, top) =>
@@ -132,7 +132,7 @@ export const REFINE_PROFILES: Record<LotteryId, RefineProfile> = {
     gamesClimb: (n) => clampGames(n + 3, 5, 10),
     gamesNear: (n) => clampGames(n + 3, 5, 10),
     gamesVolume: (n) => clampGames(n + 3, 5, 10),
-    climbStrategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+    climbStrategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
     preferSimpleVolume: true,
     tip: '3→…→7 acertos: fixe o que bateu e mantenha o Time do Coração do melhor jogo quando possível.',
     climbHint: (h, t, fixed) =>
@@ -184,7 +184,7 @@ export const REFINE_PROFILES: Record<LotteryId, RefineProfile> = {
     gamesClimb: (n) => clampGames(n + 3, 5, 10),
     gamesNear: (n) => clampGames(n + 3, 5, 10),
     gamesVolume: (n) => clampGames(n + 3, 5, 10),
-    climbStrategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+    climbStrategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
     preferSimpleVolume: false,
     tip: 'Faixas misturam dezenas + trevos. O refino mantém dezenas que bateram e os trevos do melhor jogo quando houver.',
     climbHint: (h, t, fixed, top) =>

@@ -6,12 +6,15 @@ import {
   STRATEGY_DEFS,
 } from '../data/strategyFilters'
 import type { ContestResult, GameFilters, LotteryConfig, StrategyId } from '../types/lottery'
+import { padNumber } from '../services/math'
+import type { RecommendForecast } from '../services/recommend'
 import { calcSumRangeFromHistory } from '../services/sumHistory'
 
 type Props = {
   config: LotteryConfig
   filters: GameFilters
   history?: ContestResult[]
+  forecast?: RecommendForecast | null
   onChange: (next: GameFilters) => void
   onClear: () => void
   onRecommend: () => void
@@ -23,6 +26,7 @@ export function FiltersPanel({
   config,
   filters,
   history = [],
+  forecast = null,
   onChange,
   onClear,
   onRecommend,
@@ -102,6 +106,32 @@ export function FiltersPanel({
           )}
         </div>
       </div>
+
+      {forecast && forecast.lotteryId === config.id && (
+        <div
+          className="recommend-forecast"
+          data-level={forecast.veracity >= 70 ? 'hi' : forecast.veracity >= 45 ? 'mid' : 'lo'}
+        >
+          <div className="recommend-forecast-head">
+            <strong>Prioridade pelo histórico ({config.shortName})</strong>
+            <span>
+              encaixe {forecast.veracity}% · {forecast.veracityLabel}
+            </span>
+          </div>
+          <p className="recommend-forecast-sum">{forecast.summary}</p>
+          <div className="radar-chips">
+            {forecast.likelyNumbers.slice(0, Math.min(18, forecast.likelyNumbers.length)).map((n) => (
+              <em key={n}>{padNumber(n, config.zeroPad)}</em>
+            ))}
+          </div>
+          <ul className="recommend-forecast-reasons">
+            {forecast.reasons.slice(0, 5).map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <p className="sieve-disclaimer">{forecast.disclaimer}</p>
+        </div>
+      )}
 
       <div className="adjust-bar">
         <div className="stepper">

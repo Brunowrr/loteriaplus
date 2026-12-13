@@ -78,7 +78,9 @@ export function checkGame(game: GeneratedGame, contest: ContestResult): Generate
     prizeLabel = prized
       ? `${tierLabel('duplasena', hits) ?? `${hits} acertos`} (${best.which} sorteio)`
       : `Sem prêmio · ${hits}/4 · melhor no ${best.which}`
-    drawDetail = `1º: ${h1.length} · 2º: ${h2.length}`
+    const fmt = (arr: number[]) =>
+      arr.length ? arr.map((n) => String(n).padStart(2, '0')).join('-') : '—'
+    drawDetail = `1º sorteio: ${h1.length} acerto(s) [${fmt(h1)}] · 2º sorteio: ${h2.length} acerto(s) [${fmt(h2)}] · melhor: ${best.which}`
   } else if (game.lotteryId === 'maismilionaria') {
     hitNumbers = game.numbers.filter((n) => contest.dezenas.includes(n))
     hits = hitNumbers.length

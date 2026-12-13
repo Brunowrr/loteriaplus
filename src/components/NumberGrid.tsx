@@ -62,8 +62,24 @@ export function NumberGrid({
     },
   ]
 
-  // Só Lotomania usa fileiras por dezena; Quina/Timemania usam o mesmo grid das outras
-  const decadeGroups = isLotomania
+  const isLotofacil = config.id === 'lotofacil'
+  const useDecadeRows =
+    isLotomania ||
+    config.id === 'megasena' ||
+    config.id === 'quina' ||
+    config.id === 'timemania' ||
+    config.id === 'duplasena' ||
+    config.id === 'maismilionaria'
+
+  // Lotofácil: grade 5×5; Mega/Time/Quina: fileiras por dezena (menos scroll no app)
+  const lotofacilRows = isLotofacil
+    ? Array.from({ length: 5 }, (_, row) => ({
+        label: `L${row + 1}`,
+        numbers: nums.filter((n) => Math.ceil(n / 5) === row + 1),
+      }))
+    : null
+
+  const decadeGroups = useDecadeRows
     ? Array.from({ length: 10 }, (_, decade) => {
         const start = decade * 10
         const end = start + 9
@@ -73,6 +89,9 @@ export function NumberGrid({
         }
       }).filter((g) => g.numbers.length > 0)
     : null
+
+  const showLinhas = filters.strategies?.includes('lotofacil_linhas')
+  const showColunas = filters.strategies?.includes('lotofacil_colunas')
 
   const total = config.max - config.min + 1
   const hasSelection =
@@ -151,10 +170,30 @@ export function NumberGrid({
         </div>
       )}
 
-      {decadeGroups ? (
+      {lotofacilRows ? (
+        <div className={`lotofacil-board ${showLinhas ? 'show-lines' : ''} ${showColunas ? 'show-cols' : ''}`}>
+          {lotofacilRows.map((group) => (
+            <div key={group.label} className="lotofacil-row" data-line={group.label}>
+              {group.numbers.map((n) => (
+                <Ball
+                  key={n}
+                  number={n}
+                  zeroPad={config.zeroPad}
+                  state={stateOf(n)}
+                  hot={hotSet.has(n)}
+                  cold={coldSet.has(n) && !hotSet.has(n)}
+                  color={config.color}
+                  onClick={() => onToggle(n)}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : decadeGroups ? (
         <div className="decade-board">
           {decadeGroups.map((group) => (
             <div key={group.label} className="decade-row">
+              <span className="decade-tag">{group.label}</span>
               <div className="decade-balls" aria-label={`Dezenas ${group.label}`}>
                 {group.numbers.map((n) => (
                   <Ball

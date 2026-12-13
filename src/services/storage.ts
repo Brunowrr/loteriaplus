@@ -4,7 +4,44 @@ const KEY = 'loteriaplus-games-v1'
 const PERF_KEY = 'loteriaplus-perf-v1'
 const AGENDA_KEY = 'loteriaplus-agenda-v1'
 const BANK_KEY = 'loteriaplus-bankroll-v1'
+const FAV_KEY = 'loteriaplus-fav-strategy-v1'
 const EXPORT_VERSION = 1
+
+export type FavoriteStrategy = {
+  lotteryId: LotteryId
+  label: string
+  filters: {
+    strategies: string[]
+    evenOdd: string
+    hotBias: number
+    selected: number[]
+    quantity: number
+    gamesCount: number
+  }
+  savedAt: string
+}
+
+export function loadFavorite(lotteryId: LotteryId): FavoriteStrategy | null {
+  try {
+    const raw = localStorage.getItem(FAV_KEY)
+    if (!raw) return null
+    const all = JSON.parse(raw) as FavoriteStrategy[]
+    return all.find((f) => f.lotteryId === lotteryId) ?? null
+  } catch {
+    return null
+  }
+}
+
+export function saveFavorite(fav: FavoriteStrategy): void {
+  try {
+    const raw = localStorage.getItem(FAV_KEY)
+    const all = raw ? (JSON.parse(raw) as FavoriteStrategy[]) : []
+    const next = [fav, ...all.filter((f) => f.lotteryId !== fav.lotteryId)].slice(0, 12)
+    localStorage.setItem(FAV_KEY, JSON.stringify(next))
+  } catch {
+    /* ignore */
+  }
+}
 
 export function loadGames(): GeneratedGame[] {
   try {

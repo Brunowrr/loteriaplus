@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BASE_TICKET_PRICE, formatBRL, ticketUnitPrice } from '../data/pricing'
-import { LOTTERIES } from '../data/lotteries'
+import { LOTTERIES, MONTHS, TEAMS } from '../data/lotteries'
 import { formatMoneyInput, parseMoneyBR, planPrizeBudget } from '../services/budget'
 import { formatPercent } from '../services/math'
 import { formatOddsRatio } from '../services/probability'
@@ -24,6 +24,7 @@ type Props = {
     budget: number
     focus: PrizeFocus
   }) => void
+  onFiltersPatch?: (patch: Partial<GameFilters>) => void
   busy?: boolean
   embedded?: boolean
 }
@@ -34,6 +35,7 @@ export function AutoDailyPanel({
   nextContest,
   spendCap,
   onRun,
+  onFiltersPatch,
   busy,
   embedded,
 }: Props) {
@@ -80,9 +82,18 @@ export function AutoDailyPanel({
     item.targetContest <= nextContest
   const overCap = spendCap != null && spendCap >= 0 && budget > spendCap + 0.01
 
+  /** Atalhos = preço simples × jogos (mínimo, faixa base 5, 10, 20) */
   const quickAmounts = useMemo(() => {
-    const caps = [unitSimple, unitSimple * 5, 50, 100, 500, 1000]
-    return [...new Set(caps.map((v) => Number(Math.max(unitSimple, v).toFixed(2))))].slice(0, 6)
+    const packs = [
+      { games: 1, label: 'mínimo' },
+      { games: 5, label: 'faixa base' },
+      { games: 10, label: '10 jogos' },
+      { games: 20, label: '20 jogos' },
+    ]
+    return packs.map((p) => ({
+      ...p,
+      value: Number((unitSimple * p.games).toFixed(2)),
+    }))
   }, [unitSimple])
 
   function saveToAgenda() {
@@ -176,18 +187,79 @@ export function AutoDailyPanel({
         </div>
       </label>
 
-      <div className="budget-quick-row" aria-label="Atalhos de valor">
-        {quickAmounts.map((v) => (
+      <div className="budget-quick-row" aria-label="Atalhos de valor por faixa">
+        {quickAmounts.map((item) => (
           <button
-            key={v}
+            key={item.games}
             type="button"
-            className={`budget-quick-chip ${Math.abs(budget - v) < 0.01 ? 'is-on' : ''}`}
-            onClick={() => setBudgetText(formatMoneyInput(v))}
+            className={`budget-quick-chip ${Math.abs(budget - item.value) < 0.01 ? 'is-on' : ''}`}
+            onClick={() => setBudgetText(formatMoneyInput(item.value))}
+            title={`${item.games} jogo(s) simples · ${item.label}`}
           >
-            {formatBRL(v)}
+            <span className="budget-quick-value">{formatBRL(item.value)}</span>
+            <span className="budget-quick-meta">
+              {item.games === 1 ? '1 jogo' : `${item.games} jogos`}
+            </span>
           </button>
         ))}
       </div>
+
+      {lotteryId === 'timemania' && onFiltersPatch && (
+        <label className="boost-budget-field">
+          <span>Time do Coração</span>
+          <select
+            value={filters.team ?? ''}
+            onChange={(e) => onFiltersPatch({ team: e.target.value || undefined })}
+          >
+            <option value="">Automático (mais frequente no hist.)</option>
+            {TEAMS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {lotteryId === 'diadesorte' && onFiltersPatch && (
+        <label className="boost-budget-field">
+          <span>Mês da Sorte</span>
+          <select
+            value={filters.month ?? ''}
+            onChange={(e) => onFiltersPatch({ month: e.target.value || undefined })}
+          >
+            <option value="">Automático (mais frequente no hist.)</option>
+            {MONTHS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {lotteryId === 'maismilionaria' && onFiltersPatch && (
+        <div className="boost-budget-field">
+          <span>Trevos (até 2)</span>
+          <div className="budget-quick-row">
+            {[1, 2, 3, 4, 5, 6].map((t) => {
+              const on = filters.clovers?.includes(t)
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  className={`budget-quick-chip ${on ? 'is-on' : ''}`}
+                  onClick={() => {
+                    const cur = filters.clovers ?? []
+                    const next = on ? cur.filter((x) => x !== t) : [...cur, t].slice(0, 2)
+                    onFiltersPatch({ clovers: next })
+                  }}
+                >
+                  {t}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="budget-live-card" aria-live="polite">
         {plan ? (

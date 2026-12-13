@@ -24,6 +24,10 @@ const PATTERN_STRATEGIES = new Set<StrategyId>([
   'sem_consecutivos',
   'espalhar_dezenas',
   'finais_variados',
+  'decades_balance',
+  'anti_historico',
+  'priorizar_atrasadas',
+  'evitar_atraso_extremo',
   'lotofacil_linhas',
   'lotofacil_colunas',
   'supersete_pares',
@@ -89,10 +93,23 @@ function buildWeights(
     if (wantRepeat && lastSet.has(n)) score += 2.4
     if (wantAvoid && lastSet.has(n)) score *= 0.15
 
+    if (strategies.includes('priorizar_atrasadas')) score += (1 - freq) * 1.8
+    if (strategies.includes('evitar_atraso_extremo') && freq < 0.08) score *= 0.45
+
     for (const s of softStrategies) {
-      if (s === 'repetir_ultimo' || s === 'evitar_ultimo') continue
-      if (numberMatchesStrategy(n, s, min, max, lotteryId, lastDraw)) score += 1.35
-      else score += 0.15 // não esmaga o número
+      if (
+        s === 'repetir_ultimo' ||
+        s === 'evitar_ultimo' ||
+        s === 'priorizar_atrasadas' ||
+        s === 'evitar_atraso_extremo' ||
+        s === 'anti_historico' ||
+        s === 'decades_balance'
+      ) {
+        continue
+      }
+      // Strategy nudge must stay below hot-history span (was +1.35 and beat freq)
+      if (numberMatchesStrategy(n, s, min, max, lotteryId, lastDraw)) score += 0.4
+      else score += 0.08
     }
 
     // Empurra a soma em direção à média histórica da cartela
@@ -144,9 +161,18 @@ function matchesStrategies(
 ): boolean {
   if (!strategies.length) return true
   const pick = nums.length
-  const minHit = Math.max(1, Math.ceil(pick * 0.4))
+  const span = Math.max(1, max - min + 1)
 
   for (const s of strategies) {
+    // Mínimo proporcional à taxa natural da propriedade (evita forçar moldura 15% → 40%)
+    let minHit = Math.max(1, Math.ceil(pick * 0.4))
+    if (s === 'moldura' && lotteryId !== 'lotofacil') {
+      let moldCount = 0
+      for (let n = min; n <= max; n++) {
+        if (numberMatchesStrategy(n, 'moldura', min, max, lotteryId, lastDraw)) moldCount++
+      }
+      minHit = Math.max(1, Math.round((pick * moldCount) / span))
+    }
     if (s === 'sem_consecutivos') {
       if (maxConsecutiveRun(nums) > 1) return false
       continue
@@ -157,6 +183,19 @@ function matchesStrategies(
     }
     if (s === 'finais_variados') {
       if (uniqueEndings(nums) < Math.min(4, pick)) return false
+      continue
+    }
+    if (s === 'decades_balance') {
+      const caps = new Map<number, number>()
+      for (const n of nums) {
+        const d = decadeBucket(n)
+        caps.set(d, (caps.get(d) ?? 0) + 1)
+      }
+      const maxPer = pick <= 6 ? 2 : pick <= 10 ? 3 : 4
+      if ([...caps.values()].some((c) => c > maxPer)) return false
+      continue
+    }
+    if (s === 'priorizar_atrasadas' || s === 'evitar_atraso_extremo' || s === 'anti_historico') {
       continue
     }
     if (s === 'lotofacil_linhas') {
@@ -303,13 +342,8 @@ function generateOne(
   const need = pick - workingFixed.length
   if (pool.length < need) throw new Error('Poucos números disponíveis após exclusões/filtros')
 
-  const preferredPool = pool.filter((n) => preferred.has(n) && !workingFixed.includes(n))
-  const availablePool =
-    preferredPool.length >= need
-      ? preferredPool
-      : preferredPool.length > 0
-        ? [...preferredPool, ...pool.filter((n) => !preferred.has(n) && !workingFixed.includes(n))]
-        : pool.filter((n) => !workingFixed.includes(n))
+  // selected = peso (+6.5), nunca trava o universo (Mega/Time precisam do board inteiro)
+  const availablePool = pool.filter((n) => !workingFixed.includes(n))
 
   const useSum = cfg.filters.sumRange
   const useCons = cfg.filters.consecutive && !filters.strategies.includes('sem_consecutivos')
@@ -326,11 +360,8 @@ function generateOne(
     while (chosen.length < pick) {
       const remaining = pick - chosen.length
       const sumNow = chosen.reduce((a, b) => a + b, 0)
-      const preferredLeft = available.filter((n) => preferred.has(n))
-      const drawFrom =
-        preferredLeft.length > 0 && preferredPool.length < need ? preferredLeft : available
       const weights = buildWeights(
-        drawFrom,
+        available,
         frequencies,
         filters.hotBias,
         filters.strategies,
@@ -343,7 +374,7 @@ function generateOne(
         remaining,
         sumNow,
       )
-      const n = weightedPick(drawFrom, weights)
+      const n = weightedPick(available, weights)
       chosen.push(n)
       available.splice(available.indexOf(n), 1)
     }
@@ -359,9 +390,9 @@ function generateOne(
       bestValid = sorted
     }
 
-    // Aceita cedo se já está bom e não é padrão popular óbvio
-    if (attempt > 40 && (!avoidPopular || !isPopularPattern(sorted))) {
-      return sorted
+    // Devolve o melhor amostrado (não o primeiro válido) — hot score importa em Mega/Time
+    if (attempt > 40 && bestValid && (!avoidPopular || !isPopularPattern(bestValid))) {
+      return bestValid
     }
     if (attempt > 200 && bestValid) return bestValid
   }
@@ -486,16 +517,23 @@ export function generateGames(
   const sortedHistory = [...(history ?? [])].sort((a, b) => b.concurso - a.concurso)
   const lastDraw = sortedHistory[0]?.dezenas
   const seen = new Set<string>()
+  const histWindow = filters.strategies.includes('anti_historico') ? 80 : 8
   const recentTickets = new Set(
-    sortedHistory.slice(0, 8).map((c) => [...(c.dezenas ?? [])].sort((a, b) => a - b).join('-')),
+    sortedHistory
+      .slice(0, histWindow)
+      .map((c) => [...(c.dezenas ?? [])].sort((a, b) => a - b).join('-')),
   )
   const useCoverage = filters.coverage !== false
   const useWheel = !!filters.useWheel && lotteryId !== 'supersete' && lotteryId !== 'lotomania'
   const avoidPopular = filters.avoidPopular !== false
   const cfg = LOTTERIES[lotteryId]
-  const minHits = Math.min(...cfg.prizeTiers.map((t) => t.hits))
+  const minHits = Math.min(...cfg.prizeTiers.map((t) => t.hits).filter((h) => h > 0))
   const useSum = cfg.filters.sumRange
   const useCons = cfg.filters.consecutive && !filters.strategies.includes('sem_consecutivos')
+  const coverTarget =
+    filters.prizeFocus === 'jackpot'
+      ? Math.max(minHits, cfg.coverHitsDefault ?? minHits)
+      : (cfg.coverHitsDefault ?? minHits)
 
   let wheelGames: number[][] | null = null
   if (useWheel) {
@@ -504,7 +542,7 @@ export function generateGames(
       pool,
       pick: filters.quantity,
       gamesCount: count * 3,
-      coverHits: filters.prizeFocus === 'jackpot' ? cfg.pick : minHits,
+      coverHits: coverTarget,
       avoidPopular,
       fixed: filters.fixed,
     })
@@ -531,13 +569,14 @@ export function generateGames(
         candidate = wheelGames[i]
       } else {
         const used = games.flatMap((g) => g.numbers)
-        const adjustedFreq = frequencies?.map((f) => ({
-          ...f,
-          count: Math.max(
-            0,
-            f.count - used.filter((n) => n === f.number).length * (useCoverage ? 5 : 2),
-          ),
-        }))
+        const useCounts = new Map<number, number>()
+        for (const n of used) useCounts.set(n, (useCounts.get(n) ?? 0) + 1)
+        // Decaimento relativo: count*0.75^uses (não zera quente na Mega com uses*5)
+        const adjustedFreq = frequencies?.map((f) => {
+          const uses = useCounts.get(f.number) ?? 0
+          const decay = useCoverage ? Math.pow(0.75, uses) : Math.pow(0.88, uses)
+          return { ...f, count: Math.max(0, f.count * decay) }
+        })
         candidate = generateOne(lotteryId, filters, adjustedFreq ?? frequencies, lastDraw)
       }
 
@@ -575,12 +614,48 @@ export function generateGames(
 
     if (lotteryId === 'supersete') extra.columns = numbers
     if (lotteryId === 'timemania') {
-      extra.team = filters.team || TEAMS[Math.floor(Math.random() * TEAMS.length)]
+      if (filters.team) {
+        extra.team = filters.team
+      } else {
+        const counts = new Map<string, number>()
+        for (const c of sortedHistory.slice(0, 60)) {
+          if (c.timeCoracao) counts.set(c.timeCoracao, (counts.get(c.timeCoracao) ?? 0) + 1)
+        }
+        const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+        extra.team = top || TEAMS[Math.floor(Math.random() * TEAMS.length)]
+      }
     }
     if (lotteryId === 'diadesorte') {
-      extra.month = filters.month || MONTHS[Math.floor(Math.random() * MONTHS.length)]
+      if (filters.month) {
+        extra.month = filters.month
+      } else {
+        const counts = new Map<string, number>()
+        for (const c of sortedHistory.slice(0, 60)) {
+          if (c.mesSorte) counts.set(c.mesSorte, (counts.get(c.mesSorte) ?? 0) + 1)
+        }
+        const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+        extra.month = top || MONTHS[Math.floor(Math.random() * MONTHS.length)]
+      }
     }
-    if (lotteryId === 'maismilionaria') extra.clovers = generateClovers(filters)
+    if (lotteryId === 'maismilionaria') {
+      if (filters.clovers?.length) {
+        extra.clovers = generateClovers(filters)
+      } else {
+        // Trevos mais frequentes no histórico
+        const counts = new Map<number, number>()
+        for (const c of sortedHistory.slice(0, 60)) {
+          for (const t of c.trevos ?? []) counts.set(t, (counts.get(t) ?? 0) + 1)
+        }
+        const top = [...counts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 2)
+          .map(([t]) => t)
+        extra.clovers = generateClovers({
+          ...filters,
+          clovers: top.length ? top : filters.clovers,
+        })
+      }
+    }
 
     const strategyTags = buildStrategyTags(filters)
     games.push({

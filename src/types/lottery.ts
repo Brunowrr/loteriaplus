@@ -36,6 +36,10 @@ export interface LotteryConfig {
   pick: number
   pickMin?: number
   pickMax?: number
+  /** Quantidade sorteada no concurso (pode diferir do pick do volante) */
+  drawnCount: number
+  /** Alvo típico de cobertura condicional (fechamento) */
+  coverHitsDefault?: number
   zeroPad: boolean
   filters: LotteryFilterSupport
   prizeTiers: { hits: number; label: string }[]
@@ -64,6 +68,10 @@ export type StrategyId =
   | 'supersete_pares'
   | 'supersete_impares'
   | 'supersete_sem_rep'
+  | 'decades_balance'
+  | 'priorizar_atrasadas'
+  | 'evitar_atraso_extremo'
+  | 'anti_historico'
 
 export type PrizeFocus = 'min' | 'balanced' | 'jackpot'
 

@@ -206,8 +206,12 @@ export function PrizeInfo({ config, contest: latest, history = [], loading, erro
 
             <div className="prize-draw-block">
               <div className="prize-draw-label">
-                <span>Dezenas sorteadas</span>
-                <small>{view.dezenas.length} número(s)</small>
+                <span>{view.dezenas2?.length ? '1º sorteio' : 'Dezenas sorteadas'}</span>
+                <small>
+                  {view.dezenas2?.length
+                    ? 'Dupla Sena — primeiro resultado'
+                    : `${view.dezenas.length} número(s)`}
+                </small>
               </div>
               <div className="prize-balls">
                 {view.dezenas.map((n, i) => (
@@ -232,10 +236,10 @@ export function PrizeInfo({ config, contest: latest, history = [], loading, erro
             </div>
 
             {view.dezenas2 && view.dezenas2.length > 0 && (
-              <div className="prize-draw-block">
+              <div className="prize-draw-block prize-draw-second">
                 <div className="prize-draw-label">
                   <span>2º sorteio</span>
-                  <small>Dupla Sena</small>
+                  <small>Dupla Sena — confira os dois resultados do mesmo concurso</small>
                 </div>
                 <div className="prize-balls">
                   {view.dezenas2.map((n, i) => {

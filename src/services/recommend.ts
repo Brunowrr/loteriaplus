@@ -1,28 +1,248 @@
 import { LOTTERIES } from '../data/lotteries'
-import {
-  isMoldura,
-  isPrime,
-  midPoint,
-  numberMatchesStrategy,
-  recommendedFiltersFor,
-} from '../data/strategyFilters'
+import { numberMatchesStrategy, STRATEGIES_BY_LOTTERY } from '../data/strategyFilters'
 import type {
   ContestResult,
   FrequencyStat,
   GameFilters,
   LotteryId,
+  StrategyId,
 } from '../types/lottery'
 import { calcSumRangeFromHistory } from './sumHistory'
+import { sieveWindow } from './sieve'
 
-function lastDrawNumbers(history?: ContestResult[]): number[] {
-  if (!history?.length) return []
-  const latest = [...history].sort((a, b) => b.concurso - a.concurso)[0]
-  return latest?.dezenas ?? []
+export type RecommendForecast = {
+  lotteryId: LotteryId
+  window: number
+  /** Dezenas mais possíveis no perfil recente (não certeza) */
+  likelyNumbers: number[]
+  evenShare: number
+  oddShare: number
+  avgSum: number
+  avgEcho: number
+  strategies: StrategyId[]
+  evenOdd: GameFilters['evenOdd']
+  hotBias: number
+  veracity: number
+  veracityLabel: string
+  reasons: string[]
+  summary: string
+  disclaimer: string
+}
+
+/** Perfil estrutural por loteria — cada uma tem regras próprias. */
+function lotteryProfile(lotteryId: LotteryId) {
+  const cfg = LOTTERIES[lotteryId]
+  const window = sieveWindow(lotteryId)
+  const universe = cfg.max - cfg.min + 1
+  // Pool sugerida: Fácil quase o board; Mega/Time ~40%; Mania maior
+  const poolRatio =
+    lotteryId === 'lotofacil'
+      ? 1
+      : lotteryId === 'lotomania'
+        ? 0.55
+        : lotteryId === 'diadesorte'
+          ? 0.55
+          : 0.4
+  const poolSize = Math.min(
+    universe,
+    Math.max(cfg.pick + 4, Math.round(universe * poolRatio)),
+  )
+  const baseStrategies: StrategyId[] =
+    lotteryId === 'lotofacil'
+      ? ['espalhar_dezenas', 'finais_variados', 'lotofacil_linhas', 'lotofacil_colunas', 'moldura']
+      : lotteryId === 'supersete'
+        ? ['supersete_sem_rep']
+        : lotteryId === 'lotomania'
+          ? ['espalhar_dezenas', 'finais_variados', 'decades_balance']
+          : ['espalhar_dezenas', 'finais_variados', 'decades_balance', 'repetir_ultimo']
+
+  return {
+    window,
+    poolSize,
+    baseStrategies: baseStrategies.filter((s) => STRATEGIES_BY_LOTTERY[lotteryId].includes(s)),
+    maxConsecutive: lotteryId === 'lotofacil' ? 4 : lotteryId === 'lotomania' ? 8 : 3,
+    hotBiasBase:
+      lotteryId === 'lotofacil'
+        ? 0.5
+        : lotteryId === 'timemania' || lotteryId === 'quina'
+          ? 0.62
+          : lotteryId === 'lotomania'
+            ? 0.42
+            : 0.58,
+  }
+}
+
+function drawnOf(c: ContestResult, lotteryId: LotteryId): number[] {
+  if (lotteryId === 'duplasena') return [...(c.dezenas ?? []), ...(c.dezenas2 ?? [])]
+  return c.dezenas ?? []
 }
 
 /**
- * Monta pool recomendado: quentes + eco do último concurso + alinhamento aos filtros.
- * O tamanho fica acima da quantidade do jogo para o gerador escolher com folga.
+ * Motor de recomendação por loteria: lê o histórico recente e monta filtros +
+ * previsão relativa (possível, não certeza).
+ */
+export function buildLotteryRecommend(
+  lotteryId: LotteryId,
+  history: ContestResult[],
+  frequencies: FrequencyStat[],
+  quantity?: number,
+): RecommendForecast {
+  const cfg = LOTTERIES[lotteryId]
+  const profile = lotteryProfile(lotteryId)
+  const pick = quantity ?? cfg.pick
+  const sorted = [...history].sort((a, b) => b.concurso - a.concurso).slice(0, profile.window)
+  const window = sorted.length || 1
+
+  let even = 0
+  let odd = 0
+  let sumTotal = 0
+  let echoTotal = 0
+  let echoN = 0
+  let consecHeavy = 0
+
+  for (let i = 0; i < sorted.length; i++) {
+    const nums = drawnOf(sorted[i], lotteryId)
+    if (!nums.length) continue
+    sumTotal += nums.reduce((a, b) => a + b, 0)
+    for (const n of nums) {
+      if (n % 2 === 0) even++
+      else odd++
+    }
+    const sortedNums = [...nums].sort((a, b) => a - b)
+    let run = 1
+    let maxRun = 1
+    for (let j = 1; j < sortedNums.length; j++) {
+      if (sortedNums[j] === sortedNums[j - 1] + 1) {
+        run++
+        maxRun = Math.max(maxRun, run)
+      } else run = 1
+    }
+    if (maxRun >= 3) consecHeavy++
+
+    if (i < sorted.length - 1) {
+      const prev = new Set(drawnOf(sorted[i + 1], lotteryId))
+      echoTotal += nums.filter((n) => prev.has(n)).length
+      echoN++
+    }
+  }
+
+  const totalParity = Math.max(1, even + odd)
+  const evenShare = even / totalParity
+  const oddShare = odd / totalParity
+  const avgSum = sumTotal / window
+  const avgEcho = echoN ? echoTotal / echoN : 0
+
+  const strategies = new Set<StrategyId>(profile.baseStrategies)
+  let evenOdd: GameFilters['evenOdd'] = 'balanced'
+  const reasons: string[] = []
+
+  // Paridade automática pelo histórico recente
+  if (lotteryId !== 'supersete') {
+    if (oddShare >= 0.56) {
+      evenOdd = 'moreOdd'
+      strategies.add('impares')
+      strategies.delete('pares')
+      reasons.push(`Ímpares dominaram (${Math.round(oddShare * 100)}%) nos últimos ${window}`)
+    } else if (evenShare >= 0.56) {
+      evenOdd = 'moreEven'
+      strategies.add('pares')
+      strategies.delete('impares')
+      reasons.push(`Pares dominaram (${Math.round(evenShare * 100)}%) nos últimos ${window}`)
+    } else {
+      evenOdd = 'balanced'
+      strategies.add('pares')
+      reasons.push(`Paridade equilibrada (~${Math.round(evenShare * 100)}% pares)`)
+    }
+  }
+
+  if (avgEcho >= (lotteryId === 'lotofacil' ? 3.5 : lotteryId === 'lotomania' ? 8 : 1.2)) {
+    strategies.add('repetir_ultimo')
+    reasons.push(`Eco médio do concurso anterior: ${avgEcho.toFixed(1)} dezena(s)`)
+  }
+
+  if (consecHeavy / window >= 0.35) {
+    strategies.add('sem_consecutivos')
+    reasons.push('Muitos consecutivos no histórico — filtro anti-sequência')
+  }
+
+  // Atrasadas vs quentes: se frias estão muito fora, prioriza atraso leve
+  const cold = [...frequencies].sort((a, b) => a.count - b.count).slice(0, 5)
+  const hot = [...frequencies].sort((a, b) => b.count - a.count).slice(0, 8)
+  if (cold[0] && hot[0] && hot[0].count > 0 && cold[0].count / hot[0].count < 0.35) {
+    strategies.add('priorizar_atrasadas')
+    reasons.push('Há dezenas bem atrasadas vs as quentes — mistura atraso no peso')
+  }
+
+  if (lotteryId === 'lotofacil') {
+    strategies.add('lotofacil_linhas')
+    strategies.add('lotofacil_colunas')
+    strategies.add('moldura')
+    reasons.push('Fácil: linhas/colunas 5×5 + moldura (geometria do volante)')
+  }
+  if (lotteryId === 'megasena' || lotteryId === 'duplasena' || lotteryId === 'maismilionaria') {
+    reasons.push(`${cfg.shortName}: cartela ${pick} · universo ${cfg.max} · janela ${window}`)
+  }
+  if (lotteryId === 'lotomania') {
+    reasons.push('Mania: pool ampla + décadas equilibradas (50 dezenas)')
+  }
+  if (lotteryId === 'timemania') {
+    reasons.push('Time: 10 jogadas × 7 sorteadas — eco e hot com peso maior')
+  }
+  if (lotteryId === 'supersete') {
+    strategies.clear()
+    strategies.add('supersete_sem_rep')
+    reasons.push('Super Sete: sem repetir dígito nas colunas')
+  }
+
+  const allowed = new Set(STRATEGIES_BY_LOTTERY[lotteryId])
+  const finalStrategies = [...strategies].filter((s) => allowed.has(s))
+
+  // Ranking “possível” = quentes da janela + eco do último
+  const last = sorted[0] ? drawnOf(sorted[0], lotteryId) : []
+  const lastSet = new Set(last)
+  const freqMap = new Map(frequencies.map((f) => [f.number, f.count]))
+  const maxC = Math.max(1, ...frequencies.map((f) => f.count), 1)
+  const scored: { n: number; s: number }[] = []
+  for (let n = cfg.min; n <= cfg.max; n++) {
+    let s = ((freqMap.get(n) ?? 0) / maxC) * 4
+    if (lastSet.has(n)) s += 2.2
+    if (evenOdd === 'moreOdd' && n % 2 !== 0) s += 0.6
+    if (evenOdd === 'moreEven' && n % 2 === 0) s += 0.6
+    for (const st of finalStrategies) {
+      if (numberMatchesStrategy(n, st, cfg.min, cfg.max, lotteryId, last)) s += 0.25
+    }
+    scored.push({ n, s })
+  }
+  scored.sort((a, b) => b.s - a.s || a.n - b.n)
+  const likelyNumbers = scored.slice(0, profile.poolSize).map((x) => x.n)
+
+  const sampleFactor = Math.min(1, window / profile.window)
+  const veracity = Math.round((0.55 * sampleFactor + 0.45 * Math.min(1, frequencies.length / 20)) * 100)
+  const veracityLabel =
+    veracity >= 70 ? 'Perfil recente consistente' : veracity >= 45 ? 'Amostra média' : 'Poucos dados'
+
+  return {
+    lotteryId,
+    window,
+    likelyNumbers,
+    evenShare,
+    oddShare,
+    avgSum,
+    avgEcho,
+    strategies: finalStrategies,
+    evenOdd,
+    hotBias: profile.hotBiasBase,
+    veracity,
+    veracityLabel,
+    reasons,
+    summary: `${cfg.shortName} · ${window} concursos · ${likelyNumbers.length} possíveis · ${evenOdd}`,
+    disclaimer:
+      'Lista priorizada pelo que mais saiu nos últimos concursos desta loteria. Serve para montar o jogo — não é previsão certa.',
+  }
+}
+
+/**
+ * Monta pool recomendado a partir do forecast (respeita excluídos/fixos).
  */
 export function buildRecommendedPool(
   lotteryId: LotteryId,
@@ -30,81 +250,10 @@ export function buildRecommendedPool(
   frequencies: FrequencyStat[],
   history?: ContestResult[],
 ): number[] {
-  const cfg = LOTTERIES[lotteryId]
-  if (lotteryId === 'supersete') return []
-
-  const pick = filters.quantity
-  const poolSize = Math.min(
-    cfg.max - cfg.min + 1,
-    Math.max(pick + 4, Math.round(pick * 1.8)),
-  )
-
-  const last = lastDrawNumbers(history)
-  const lastSet = new Set(last)
+  const forecast = buildLotteryRecommend(lotteryId, history ?? [], frequencies, filters.quantity)
   const excluded = new Set(filters.excluded)
   const fixed = new Set(filters.fixed)
-  const freqMap = new Map(frequencies.map((f) => [f.number, f.count]))
-  const maxCount = Math.max(1, ...frequencies.map((f) => f.count), 1)
-  const mid = midPoint(cfg.min, cfg.max)
-  const strategies = filters.strategies ?? []
-
-  // Quantos repetir do último: ~20–30% do jogo, típico em loterias BR
-  const repeatBudget = Math.min(
-    last.length,
-    Math.max(1, Math.round(pick * (lotteryId === 'lotofacil' || lotteryId === 'lotomania' ? 0.3 : 0.25))),
-  )
-
-  const scored: { n: number; score: number }[] = []
-  for (let n = cfg.min; n <= cfg.max; n++) {
-    if (excluded.has(n) || fixed.has(n)) continue
-
-    let score = 1
-    const freq = (freqMap.get(n) ?? 0) / maxCount
-    score += freq * 4.2
-
-    if (lastSet.has(n)) score += 2.8
-
-    // leve preferência por “meio quente” (não só os #1)
-    if (freq >= 0.45 && freq <= 0.9) score += 0.8
-
-    for (const s of strategies) {
-      if (numberMatchesStrategy(n, s, cfg.min, cfg.max, lotteryId, last)) {
-        score += 1.4
-      }
-    }
-
-    if (strategies.includes('pares') && n % 2 === 0) score += 0.6
-    if (strategies.includes('moldura') && isMoldura(n, cfg.min, cfg.max, lotteryId)) score += 0.7
-    if (strategies.includes('primos') && isPrime(n)) score += 0.5
-    if (strategies.includes('baixos') && n <= mid) score += 0.4
-    if (strategies.includes('altos') && n > mid) score += 0.4
-
-    // evita extremos frios demais
-    if (freq === 0 && frequencies.length > 3) score *= 0.55
-
-    scored.push({ n, score })
-  }
-
-  scored.sort((a, b) => b.score - a.score || a.n - b.n)
-
-  const chosen = new Set<number>()
-
-  // 1) garante eco do concurso anterior entre os mais fortes dele
-  const lastRanked = last
-    .filter((n) => !excluded.has(n) && !fixed.has(n))
-    .map((n) => ({ n, score: scored.find((s) => s.n === n)?.score ?? 0 }))
-    .sort((a, b) => b.score - a.score)
-  for (const item of lastRanked.slice(0, repeatBudget)) {
-    chosen.add(item.n)
-  }
-
-  // 2) completa com melhores scores (quentes + filtros)
-  for (const item of scored) {
-    if (chosen.size >= poolSize) break
-    chosen.add(item.n)
-  }
-
-  return [...chosen].sort((a, b) => a - b)
+  return forecast.likelyNumbers.filter((n) => !excluded.has(n) && !fixed.has(n))
 }
 
 export function applyRecommendedSelection(
@@ -112,11 +261,21 @@ export function applyRecommendedSelection(
   current: GameFilters,
   frequencies: FrequencyStat[],
   history?: ContestResult[],
-): { filters: GameFilters; summary: string } {
-  const patch = recommendedFiltersFor(lotteryId)
+): { filters: GameFilters; summary: string; forecast: RecommendForecast } {
+  const forecast = buildLotteryRecommend(lotteryId, history ?? [], frequencies, current.quantity)
+  const cfg = LOTTERIES[lotteryId]
+  const profile = lotteryProfile(lotteryId)
+
+  const sumRange = calcSumRangeFromHistory(lotteryId, history ?? [], current.quantity)
+
   const next: GameFilters = {
     ...current,
-    ...patch,
+    strategies: forecast.strategies,
+    evenOdd: forecast.evenOdd,
+    hotBias: forecast.hotBias,
+    maxConsecutive: profile.maxConsecutive,
+    sumMin: sumRange?.sumMin ?? current.sumMin,
+    sumMax: sumRange?.sumMax ?? current.sumMax,
     fixed: current.fixed,
     excluded: current.excluded,
     quantity: current.quantity,
@@ -125,28 +284,30 @@ export function applyRecommendedSelection(
     month: current.month,
     clovers: current.clovers,
     columns: current.columns,
+    coverage: true,
+    avoidPopular: true,
   }
 
-  const sumRange = calcSumRangeFromHistory(lotteryId, history ?? [], next.quantity)
-  if (sumRange) {
-    next.sumMin = sumRange.sumMin
-    next.sumMax = sumRange.sumMax
-  }
+  const pool = forecast.likelyNumbers.filter(
+    (n) => !current.fixed.includes(n) && !current.excluded.includes(n),
+  )
+  next.selected = pool
 
-  const pool = buildRecommendedPool(lotteryId, next, frequencies, history)
-  // Mantém fixos; troca só o pool selecionado
-  next.selected = pool.filter((n) => !current.fixed.includes(n) && !current.excluded.includes(n))
+  const fromLast = pool.filter((n) => {
+    const last = history?.length
+      ? [...history].sort((a, b) => b.concurso - a.concurso)[0]
+      : null
+    return last ? drawnOf(last, lotteryId).includes(n) : false
+  }).length
 
-  const last = lastDrawNumbers(history)
-  const fromLast = next.selected.filter((n) => last.includes(n)).length
-  const hotTop = frequencies.slice(0, 8).map((f) => f.number)
-  const fromHot = next.selected.filter((n) => hotTop.includes(n)).length
+  const parts = [
+    `${pool.length} possíveis`,
+    forecast.evenOdd,
+    `${forecast.window} concursos`,
+  ]
+  if (fromLast) parts.push(`${fromLast} do último`)
+  if (sumRange) parts.push(`soma ${sumRange.sumMin}–${sumRange.sumMax}`)
+  parts.push(`gera ${next.quantity} (${cfg.shortName})`)
 
-  const parts = [`${next.selected.length} no pool`]
-  if (fromLast) parts.push(`${fromLast} do último concurso`)
-  if (fromHot) parts.push(`${fromHot} entre os mais quentes`)
-  if (sumRange) parts.push(`soma ${sumRange.sumMin}–${sumRange.sumMax} (hist.)`)
-  parts.push(`gera ${next.quantity}`)
-
-  return { filters: next, summary: parts.join(' · ') }
+  return { filters: next, summary: parts.join(' · '), forecast }
 }

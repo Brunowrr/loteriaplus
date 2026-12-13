@@ -49,11 +49,18 @@ export function prizeChanceByHits(lotteryId: LotteryId, pick: number, hitsNeeded
   }
 
   const pool = cfg.max - cfg.min + 1
-  const drawn = lotteryId === 'lotomania' ? 20 : cfg.pick
+  // drawnCount = sorteio oficial (Time 7 ≠ pick 10; Fácil cartela 16–20 ainda sorteia 15)
+  const drawn = cfg.drawnCount ?? (lotteryId === 'lotomania' ? 20 : cfg.pick)
   const wrongPool = pool - drawn
   const needWrong = pick - hitsNeeded
   if (hitsNeeded > drawn || needWrong > wrongPool || hitsNeeded > pick || needWrong < 0) return 0
   return (combinations(drawn, hitsNeeded) * combinations(wrongPool, needWrong)) / combinations(pool, pick)
+}
+
+/** Alvo de cobertura condicional padrão da modalidade. */
+export function defaultCoverHits(lotteryId: LotteryId): number {
+  const cfg = LOTTERIES[lotteryId]
+  return cfg.coverHitsDefault ?? Math.min(...cfg.prizeTiers.map((t) => t.hits).filter((h) => h > 0))
 }
 
 export type PrizeTierOdds = {

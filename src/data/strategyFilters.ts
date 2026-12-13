@@ -82,6 +82,30 @@ export const STRATEGY_DEFS: Record<StrategyId, StrategyDef> = {
     hint: 'Super Sete: evita repetir o mesmo dígito',
     group: 'especial',
   },
+  decades_balance: {
+    id: 'decades_balance',
+    label: 'Décadas equilibradas',
+    hint: 'Evita 4+ dezenas na mesma faixa 10',
+    group: 'padrao',
+  },
+  priorizar_atrasadas: {
+    id: 'priorizar_atrasadas',
+    label: 'Priorizar atrasadas',
+    hint: 'Pesa dezenas que estão há mais concursos sem sair',
+    group: 'historico',
+  },
+  evitar_atraso_extremo: {
+    id: 'evitar_atraso_extremo',
+    label: 'Evitar atraso extremo',
+    hint: 'Reduz frias com atraso muito acima da média',
+    group: 'historico',
+  },
+  anti_historico: {
+    id: 'anti_historico',
+    label: 'Anti combinação sorteada',
+    hint: 'Rejeita cartela idêntica a um concurso do histórico',
+    group: 'historico',
+  },
 }
 
 const COMMON: StrategyId[] = [
@@ -98,8 +122,12 @@ const COMMON: StrategyId[] = [
   'miolo',
   'espalhar_dezenas',
   'finais_variados',
+  'decades_balance',
   'repetir_ultimo',
   'evitar_ultimo',
+  'priorizar_atrasadas',
+  'evitar_atraso_extremo',
+  'anti_historico',
 ]
 
 export const STRATEGIES_BY_LOTTERY: Record<LotteryId, StrategyId[]> = {
@@ -140,15 +168,15 @@ export const STRATEGIES_BY_LOTTERY: Record<LotteryId, StrategyId[]> = {
 
 /** Presets “Recomendado” por modalidade — cada loteria tem comportamento distinto. */
 export const RECOMMENDED_HINTS: Record<LotteryId, string> = {
-  megasena: 'Pares + moldura, dezenas espalhadas e finais variados',
+  megasena: 'Pares, espalhar, finais variados e eco do último',
   lotofacil: 'Pares, moldura, linhas/colunas do 5x5 e distribuição',
-  quina: 'Pares + moldura, faixas espalhadas e finais variados',
+  quina: 'Pares, espalhar, finais variados e eco do último',
   lotomania: 'Pares, espalhar faixas/finais e equilíbrio no volante cheio',
-  timemania: 'Pares + moldura, 10 dezenas espalhadas e finais variados',
-  diadesorte: 'Pares, espalhar dezenas e soma na faixa média',
-  duplasena: 'Pares + moldura, espalhar dezenas e finais variados',
+  timemania: 'Pares, espalhar, finais e eco do último (universo 80)',
+  diadesorte: 'Pares, espalhar, finais e eco no 1–31',
+  duplasena: 'Pares, espalhar, finais e eco do último',
   supersete: 'Dígitos sem repetição nas colunas — padrão mais sólido no Super Sete',
-  maismilionaria: 'Pares + moldura, espalhar dezenas e finais variados',
+  maismilionaria: 'Pares, espalhar, finais e eco do último',
 }
 
 type RecommendedPatch = Pick<
@@ -168,10 +196,11 @@ export function recommendedFiltersFor(lotteryId: LotteryId): RecommendedPatch {
 
   const presets: Record<LotteryId, RecommendedPatch> = {
     megasena: {
-      strategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+      // Sem moldura: borda 15% forçava cartela barra e matava o miolo
+      strategies: ['pares', 'espalhar_dezenas', 'finais_variados', 'repetir_ultimo'],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.4,
+      maxConsecutive: 3,
+      hotBias: 0.62,
       ...baseSum,
     },
     lotofacil: {
@@ -184,58 +213,58 @@ export function recommendedFiltersFor(lotteryId: LotteryId): RecommendedPatch {
         'finais_variados',
       ],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.45,
+      maxConsecutive: 4,
+      hotBias: 0.5,
       ...baseSum,
     },
     quina: {
-      strategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+      strategies: ['pares', 'espalhar_dezenas', 'finais_variados', 'repetir_ultimo'],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.5,
+      maxConsecutive: 3,
+      hotBias: 0.6,
       ...baseSum,
     },
     lotomania: {
       strategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
       evenOdd: 'balanced',
       maxConsecutive: 8,
-      hotBias: 0.35,
+      hotBias: 0.42,
       ...baseSum,
     },
     timemania: {
-      strategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+      strategies: ['pares', 'espalhar_dezenas', 'finais_variados', 'repetir_ultimo'],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.4,
+      maxConsecutive: 3,
+      hotBias: 0.65,
       ...baseSum,
     },
     diadesorte: {
-      strategies: ['pares', 'espalhar_dezenas', 'finais_variados'],
+      strategies: ['pares', 'espalhar_dezenas', 'finais_variados', 'repetir_ultimo'],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.4,
+      maxConsecutive: 3,
+      hotBias: 0.55,
       ...baseSum,
     },
     duplasena: {
-      strategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+      strategies: ['pares', 'espalhar_dezenas', 'finais_variados', 'repetir_ultimo'],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.4,
+      maxConsecutive: 3,
+      hotBias: 0.6,
       ...baseSum,
     },
     supersete: {
       strategies: ['supersete_sem_rep'],
       evenOdd: 'any',
       maxConsecutive: 8,
-      hotBias: 0.3,
+      hotBias: 0.35,
       sumMin: 0,
       sumMax: 63,
     },
     maismilionaria: {
-      strategies: ['pares', 'moldura', 'espalhar_dezenas', 'finais_variados'],
+      strategies: ['pares', 'espalhar_dezenas', 'finais_variados', 'repetir_ultimo'],
       evenOdd: 'balanced',
-      maxConsecutive: 8,
-      hotBias: 0.4,
+      maxConsecutive: 3,
+      hotBias: 0.58,
       ...baseSum,
     },
   }

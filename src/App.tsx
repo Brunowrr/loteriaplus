@@ -8,6 +8,14 @@ import { LotteryPicker } from './components/LotteryPicker'
 import { LotteryLogo } from './components/LotterySymbol'
 import { NumberGrid } from './components/NumberGrid'
 import { AutoDailyPanel } from './components/AutoDailyPanel'
+import { ContestRadar } from './components/ContestRadar'
+import { CoverPanel } from './components/CoverPanel'
+import { SievePanel } from './components/SievePanel'
+import { OnboardingTip } from './components/OnboardingTip'
+import { RecentDrawsStrip } from './components/RecentDrawsStrip'
+import { LotSimulator } from './components/LotSimulator'
+import { BuildGameBar } from './components/BuildGameBar'
+import { StatsProjectionPanel } from './components/StatsProjectionPanel'
 import { OddsCard } from './components/OddsCard'
 import { PrizeBoostPanel } from './components/PrizeBoostPanel'
 import { PrizeInfo } from './components/PrizeInfo'
@@ -19,7 +27,10 @@ import { checkGame, compareGroupToResult } from './services/checker'
 import { generateGames } from './services/generator'
 import { formatPercent } from './services/math'
 import { optimizeFromSelectedPool } from './services/probability'
-import { applyRecommendedSelection } from './services/recommend'
+import {
+  applyRecommendedSelection,
+  type RecommendForecast,
+} from './services/recommend'
 import { recommendedFiltersFor } from './data/strategyFilters'
 import { nextContestNumber, buildRefinePlan } from './services/contestTarget'
 import { calcSumRangeFromHistory } from './services/sumHistory'
@@ -27,6 +38,7 @@ import { ticketUnitPrice } from './data/pricing'
 import { loadSession, logout as authLogout } from './services/auth'
 import { calcRoi, ensureBankrollMonth, remainingForContest } from './services/bankroll'
 import { planPrizeBudget } from './services/budget'
+import { buildDrawRadar, topExtraSuggestion } from './services/drawStats'
 import {
   clearGames,
   clearPerformance,
@@ -34,12 +46,14 @@ import {
   importGamesJson,
   loadAgenda,
   loadBankroll,
+  loadFavorite,
   loadGames,
   loadPerformance,
   markGamesPurchased,
   recordPerformance,
   removeGame,
   removeGames,
+  saveFavorite,
   saveGames,
   updateGame,
   upsertGames,
@@ -56,6 +70,7 @@ import type {
 
 type Tab = 'gerar' | 'meus' | 'premios'
 type GerarMode = 'manual' | 'auto' | 'advanced'
+type AdvancedTool = 'chance' | 'boost' | 'cover' | 'radar' | 'sieve' | 'sim' | 'stats'
 
 export default function App() {
   const [lotteryId, setLotteryId] = useState<LotteryId>('megasena')
@@ -86,6 +101,16 @@ export default function App() {
   const [checking, setChecking] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [authed, setAuthed] = useState(() => loadSession() != null)
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
+  const [advancedTool, setAdvancedTool] = useState<AdvancedTool>('stats')
+  const [recommendForecast, setRecommendForecast] = useState<RecommendForecast | null>(null)
+  const [buildStep, setBuildStep] = useState<1 | 2 | 3 | 4>(1)
+  const [showBuildGuide, setShowBuildGuide] = useState(false)
+
+  const radar = useMemo(
+    () => buildDrawRadar(lotteryId, history, frequencies),
+    [lotteryId, history, frequencies],
+  )
 
   const config = LOTTERIES[lotteryId]
   const themeStyle = useMemo(
@@ -148,6 +173,7 @@ export default function App() {
     if (next === lotteryId) return
     setLotteryId(next)
     setFilters(defaultFilters(next))
+    setRecommendForecast(null)
     setPreview(null)
     setPendingGames([])
     setOddsGames([])
@@ -282,14 +308,47 @@ export default function App() {
   }
 
   function handleRecommend() {
-    const { filters: next, summary } = applyRecommendedSelection(
+    const { filters: next, summary, forecast } = applyRecommendedSelection(
       lotteryId,
       filters,
       frequencies,
       history,
     )
     setFilters(next)
-    showToast(`Recomendado · ${summary}`)
+    setRecommendForecast(forecast)
+    setFiltersExpanded(true)
+    saveFavorite({
+      lotteryId,
+      label: `${config.shortName} · ${forecast.window} conc.`,
+      filters: {
+        strategies: next.strategies ?? [],
+        evenOdd: next.evenOdd,
+        hotBias: next.hotBias,
+        selected: next.selected,
+        quantity: next.quantity,
+        gamesCount: next.gamesCount,
+      },
+      savedAt: new Date().toISOString(),
+    })
+    showToast(`Recomendado · ${summary} · encaixe ${forecast.veracity}%`)
+  }
+
+  function handleLoadFavorite() {
+    const fav = loadFavorite(lotteryId)
+    if (!fav) {
+      showToast('Nenhuma estratégia salva nesta loteria — use Recomendado antes')
+      return
+    }
+    setFilters((prev) => ({
+      ...prev,
+      strategies: fav.filters.strategies as typeof prev.strategies,
+      evenOdd: fav.filters.evenOdd as typeof prev.evenOdd,
+      hotBias: fav.filters.hotBias,
+      selected: fav.filters.selected,
+      quantity: fav.filters.quantity,
+      gamesCount: fav.filters.gamesCount,
+    }))
+    showToast(`Favorito carregado · ${fav.label}`)
   }
 
   function toggleNumber(n: number) {
@@ -489,6 +548,7 @@ export default function App() {
   }) {
     const patch = recommendedFiltersFor(lotteryId)
     const sumRange = calcSumRangeFromHistory(lotteryId, history, plan.pick)
+    const extras = topExtraSuggestion(lotteryId, history)
     const { filters: rec } = applyRecommendedSelection(
       lotteryId,
       {
@@ -501,7 +561,10 @@ export default function App() {
         avoidPopular: true,
         // Wheel em lote grande trava o app — só até ~20 jogos
         useWheel: plan.gamesCount >= 3 && plan.gamesCount <= 20,
-        hotBias: Math.max(0.45, filters.hotBias),
+        hotBias: Math.max(0.55, filters.hotBias, patch.hotBias ?? 0),
+        team: filters.team || extras.team,
+        month: filters.month || extras.month,
+        clovers: filters.clovers?.length ? filters.clovers : extras.clovers,
         ...(sumRange
           ? { sumMin: sumRange.sumMin, sumMax: sumRange.sumMax, sumUserOverride: false }
           : {}),
@@ -899,6 +962,21 @@ export default function App() {
       data-lottery={lotteryId}
     >
       {isMobile && <PwaHint />}
+      <OnboardingTip
+        onStartQuick={() => {
+          setTab('gerar')
+          setGerarMode('auto')
+          setShowBuildGuide(false)
+        }}
+        onStartBuild={() => {
+          setTab('gerar')
+          setGerarMode('advanced')
+          setAdvancedTool('stats')
+          setShowBuildGuide(true)
+          setBuildStep(1)
+          setFiltersExpanded(true)
+        }}
+      />
       <header className="topbar">
         <div className="brand">
           <img
@@ -913,8 +991,8 @@ export default function App() {
               Loteria<span>Plus</span>
             </h1>
             <p className="brand-tagline">
-              <span className="brand-chip">Sistema inteligente</span>
-              das loterias brasileiras
+              <span className="brand-chip">Estatística + volante</span>
+              loterias da Caixa — sem falsa previsão
             </p>
           </div>
         </div>
@@ -932,10 +1010,7 @@ export default function App() {
             type="button"
             className="nav-logout"
             title="Sair"
-            onClick={() => {
-              authLogout()
-              setAuthed(false)
-            }}
+            onClick={() => setLogoutConfirmOpen(true)}
           >
             Sair
           </button>
@@ -943,6 +1018,34 @@ export default function App() {
       </header>
 
       <LotteryPicker value={lotteryId} onChange={handleLotteryChange} />
+
+      {(tab === 'gerar' || tab === 'premios') && history.length > 0 && (
+        <RecentDrawsStrip lotteryId={lotteryId} history={history} limit={isMobile ? 6 : 10} />
+      )}
+
+      {tab === 'gerar' && showBuildGuide && (
+        <BuildGameBar
+          step={buildStep}
+          onStep={setBuildStep}
+          onRecommend={() => {
+            handleRecommend()
+            setBuildStep(2)
+            setGerarMode('advanced')
+            setAdvancedTool('stats')
+          }}
+          onGenerate={() => {
+            handleGenerate()
+            setBuildStep(4)
+          }}
+          onSimulate={() => {
+            setGerarMode('advanced')
+            setAdvancedTool('sim')
+            setBuildStep(4)
+          }}
+          canGenerate={filters.selected.length + filters.fixed.length >= filters.quantity}
+          hasGames={pendingGames.length > 0 || oddsGames.some((g) => g.lotteryId === lotteryId)}
+        />
+      )}
 
       {tab === 'gerar' && (
         <div className={`gerar-wrap mode-${gerarMode} ${lotteryId === 'lotomania' ? 'gerar-mania' : ''}`}>
@@ -981,6 +1084,21 @@ export default function App() {
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              className={`gerar-mode-chip ${showBuildGuide ? 'is-on' : ''}`}
+              onClick={() => {
+                setShowBuildGuide((v) => !v)
+                setGerarMode('advanced')
+                setFiltersExpanded(true)
+                setBuildStep(1)
+              }}
+            >
+              Montar
+            </button>
+            <button type="button" className="gerar-mode-chip" onClick={handleLoadFavorite}>
+              Favorito
+            </button>
           </div>
 
           <div className={`layout ${lotteryId === 'lotomania' ? 'layout-mania' : ''} layout-${gerarMode}`}>
@@ -1079,6 +1197,7 @@ export default function App() {
                     nextContest={contest ? nextContestNumber(contest) : undefined}
                     spendCap={remainingForContest(calcRoi(saved, bankroll))}
                     onRun={handleAutoDaily}
+                    onFiltersPatch={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
                     busy={animating}
                     embedded
                   />
@@ -1090,6 +1209,7 @@ export default function App() {
                   config={config}
                   filters={filters}
                   history={history}
+                  forecast={recommendForecast}
                   onChange={setFilters}
                   onClear={() => {
                     const base = defaultFilters(lotteryId)
@@ -1099,6 +1219,7 @@ export default function App() {
                         ? { ...base, sumMin: sumRange.sumMin, sumMax: sumRange.sumMax }
                         : base,
                     )
+                    setRecommendForecast(null)
                   }}
                   onRecommend={handleRecommend}
                   expanded={filtersExpanded || gerarMode === 'advanced'}
@@ -1107,9 +1228,8 @@ export default function App() {
               )}
             </div>
 
-            <div className={`stack side-stack ${isMobile && !pendingGames.length ? 'mobile-collapsed' : ''}`}>
-              {/* No mobile sem pendente: sorteio/odds ficam em "mais" */}
-              {isMobile && !pendingGames.length ? (
+            <div className={`stack side-stack ${isMobile && !pendingGames.length && gerarMode !== 'advanced' ? 'mobile-collapsed' : ''}`}>
+              {isMobile && !pendingGames.length && gerarMode !== 'advanced' ? (
                 <details
                   className="mobile-extras"
                   open={mobileExtrasOpen}
@@ -1132,7 +1252,7 @@ export default function App() {
                         setAnimating(false)
                       }}
                     />
-                    {(gerarMode === 'advanced' || gerarMode === 'manual') && (
+                    {gerarMode === 'manual' && (
                       <OddsCard
                         key={`odds-m-${lotteryId}`}
                         lotteryId={lotteryId}
@@ -1142,29 +1262,6 @@ export default function App() {
                         onOptimizeStrategy={handleOptimizeStrategy}
                         onAddGames={handleAddGamesSameCartela}
                       />
-                    )}
-                    {gerarMode === 'advanced' && (
-                      <>
-                        <PrizeBoostPanel
-                          key={`boost-m-${lotteryId}`}
-                          lotteryId={lotteryId}
-                          filters={filters}
-                          games={oddsGames}
-                          history={history}
-                          onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-                          onApplyBudget={handleApplyBudget}
-                          onGenerateBoosted={handleGenerateBoosted}
-                        />
-                        <HotNumbers
-                          config={config}
-                          frequencies={frequencies}
-                          filters={filters}
-                          loading={loadingApi}
-                          onPick={pickNumberSimple}
-                          onPickMany={pickManyNumbers}
-                          onClearPool={clearSelection}
-                        />
-                      </>
                     )}
                   </div>
                 </details>
@@ -1188,26 +1285,184 @@ export default function App() {
 
                   {gerarMode === 'advanced' && (
                     <>
-                      <OddsCard
-                        key={`odds-${lotteryId}`}
-                        lotteryId={lotteryId}
-                        games={pendingGames.length ? pendingGames : oddsGames}
-                        pick={filters.quantity}
-                        gamesCount={filters.gamesCount}
-                        onOptimizeStrategy={handleOptimizeStrategy}
-                        onAddGames={handleAddGamesSameCartela}
-                      />
-                      <PrizeBoostPanel
-                        key={`boost-${lotteryId}`}
-                        lotteryId={lotteryId}
-                        filters={filters}
-                        games={pendingGames.length ? pendingGames : oddsGames}
-                        history={history}
-                        onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-                        onApplyBudget={handleApplyBudget}
-                        onGenerateBoosted={handleGenerateBoosted}
-                      />
-                      {!isMobile && (
+                      <div className="advanced-tool-bar" role="tablist" aria-label="Ferramentas avançadas">
+                        {(
+                          [
+                            ['stats', 'Estatística'],
+                            ['sieve', 'Peneira'],
+                            ['sim', 'Simular'],
+                            ['chance', 'Chance'],
+                            ['boost', 'Premiação'],
+                            ['cover', 'Fechamento'],
+                            ['radar', 'Radar'],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={advancedTool === id}
+                            className={`gerar-mode-chip ${advancedTool === id ? 'is-on' : ''}`}
+                            onClick={() => setAdvancedTool(id)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {advancedTool === 'stats' && (
+                        <StatsProjectionPanel
+                          key={`stats-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          filters={filters}
+                          history={history}
+                          frequencies={frequencies}
+                          pendingGames={pendingGames.length ? pendingGames : oddsGames}
+                          onApplyFilters={(next, summary) => {
+                            setFilters(next)
+                            setRecommendForecast(null)
+                            setFiltersExpanded(true)
+                            showToast(`Filtros sugeridos · ${summary}`)
+                          }}
+                          onGenerate={(numsList, tag) => {
+                            const target = contest ? nextContestNumber(contest) : undefined
+                            const batchId = `batch-${lotteryId}-stats-${Date.now()}`
+                            const games = numsList.map((numbers, i) => ({
+                              id: `${lotteryId}-stats-${Date.now()}-${i}`,
+                              lotteryId,
+                              numbers,
+                              batchId,
+                              createdAt: new Date().toISOString(),
+                              targetContest: target,
+                              strategyTags: ['estatistica', tag],
+                              analysis: analyzeGame(
+                                lotteryId,
+                                numbers,
+                                filters,
+                                frequencies,
+                                history,
+                              ),
+                            }))
+                            setPendingGames(games)
+                            setOddsGames(games)
+                            setPreview(games[0] ?? null)
+                            setAnimating(true)
+                            showToast(`Lote estatístico · ${games.length} jogos · ${tag}`)
+                          }}
+                          onPatchPool={(selected) => {
+                            pickManyNumbers(selected)
+                            setFiltersExpanded(true)
+                          }}
+                        />
+                      )}
+                      {advancedTool === 'sim' && (
+                        <LotSimulator
+                          key={`sim-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          games={pendingGames.length ? pendingGames : oddsGames}
+                          history={history}
+                        />
+                      )}
+                      {advancedTool === 'sieve' && (
+                        <SievePanel
+                          key={`sieve-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          filters={filters}
+                          history={history}
+                          onGenerate={(numsList, report) => {
+                            const target = contest ? nextContestNumber(contest) : undefined
+                            const batchId = `batch-${lotteryId}-sieve-${Date.now()}`
+                            const games = numsList.map((numbers, i) => ({
+                              id: `${lotteryId}-sieve-${Date.now()}-${i}`,
+                              lotteryId,
+                              numbers,
+                              batchId,
+                              createdAt: new Date().toISOString(),
+                              targetContest: target,
+                              strategyTags: ['peneira', `janela-${report.window}`],
+                              analysis: analyzeGame(
+                                lotteryId,
+                                numbers,
+                                {
+                                  ...filters,
+                                  selected: report.pool,
+                                  fixed: filters.fixed.filter((n) => report.pool.includes(n)),
+                                },
+                                frequencies,
+                                history,
+                              ),
+                            }))
+                            setFilters((prev) => ({
+                              ...prev,
+                              selected: report.pool,
+                              gamesCount: games.length,
+                            }))
+                            setPendingGames(games)
+                            setOddsGames(games)
+                            setPreview(games[0] ?? null)
+                            setAnimating(true)
+                            showToast(
+                              `Peneira · ${games.length} jogos só na sua pool · veracidade ${report.veracity}%`,
+                            )
+                          }}
+                        />
+                      )}
+                      {advancedTool === 'chance' && (
+                        <OddsCard
+                          key={`odds-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          games={pendingGames.length ? pendingGames : oddsGames}
+                          pick={filters.quantity}
+                          gamesCount={filters.gamesCount}
+                          onOptimizeStrategy={handleOptimizeStrategy}
+                          onAddGames={handleAddGamesSameCartela}
+                        />
+                      )}
+                      {advancedTool === 'boost' && (
+                        <PrizeBoostPanel
+                          key={`boost-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          filters={filters}
+                          games={pendingGames.length ? pendingGames : oddsGames}
+                          history={history}
+                          onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+                          onApplyBudget={handleApplyBudget}
+                          onGenerateBoosted={handleGenerateBoosted}
+                        />
+                      )}
+                      {advancedTool === 'cover' && (
+                        <CoverPanel
+                          key={`cover-${lotteryId}`}
+                          lotteryId={lotteryId}
+                          filters={filters}
+                          frequencies={frequencies}
+                          onApply={(patch) => {
+                            setFilters((prev) => ({ ...prev, ...patch }))
+                            const result = runGenerate({
+                              quantity: patch.quantity ?? filters.quantity,
+                              gamesCount: patch.gamesCount ?? filters.gamesCount,
+                              tune: false,
+                              filtersPatch: patch,
+                            })
+                            if (result?.games.length) {
+                              showToast(
+                                `Fechamento · ${result.games.length} jogos · cobertura condicional`,
+                              )
+                            }
+                          }}
+                        />
+                      )}
+                      {advancedTool === 'radar' && (
+                        <ContestRadar
+                          key={`radar-${lotteryId}`}
+                          radar={radar}
+                          filters={filters}
+                          onApply={(patch) => {
+                            setFilters((prev) => ({ ...prev, ...patch }))
+                            showToast('Radar aplicado no pool / extras')
+                          }}
+                        />
+                      )}
+                      {!isMobile && advancedTool === 'radar' && (
                         <HotNumbers
                           config={config}
                           frequencies={frequencies}
@@ -1330,10 +1585,7 @@ export default function App() {
         <button
           type="button"
           className="mob-sair"
-          onClick={() => {
-            authLogout()
-            setAuthed(false)
-          }}
+          onClick={() => setLogoutConfirmOpen(true)}
         >
           <span className="mob-ico" aria-hidden>
             ↩
@@ -1341,6 +1593,49 @@ export default function App() {
           Sair
         </button>
       </nav>
+
+      {logoutConfirmOpen && (
+        <div
+          className="logout-overlay"
+          role="presentation"
+          onClick={() => setLogoutConfirmOpen(false)}
+        >
+          <div
+            className="logout-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="logout-title"
+            aria-describedby="logout-desc"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="logout-title">Sair da conta?</h3>
+            <p id="logout-desc">
+              Tem certeza que deseja sair? Seus jogos continuam salvos neste aparelho — só volta
+              para a tela de login.
+            </p>
+            <div className="logout-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setLogoutConfirmOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  authLogout()
+                  setLogoutConfirmOpen(false)
+                  setAuthed(false)
+                }}
+              >
+                Sim, sair
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
