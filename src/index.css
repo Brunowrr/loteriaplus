@@ -1114,13 +1114,184 @@ a {
 .build-game-title {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
   margin-bottom: 8px;
   font-size: 0.85rem;
+}
+
+.build-game-title > div {
+  display: grid;
+  gap: 2px;
 }
 
 .build-game-title span {
   color: var(--muted);
   font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.build-games-step {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: min(100%, 220px);
+}
+
+.build-games-field {
+  display: grid;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.build-games-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.build-games-stepper strong {
+  min-width: 1.6rem;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  color: #fff;
+}
+
+.build-games-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gerar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.gerar-extra-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.gerar-extra-actions .btn.is-on,
+.gerar-extra-actions .btn:disabled {
+  opacity: 1;
+}
+
+.gerar-extra-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.btn-ghost:hover {
+  color: #fff;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.lottery-chip-mobile {
+  display: none;
+}
+
+.lottery-chip-desktop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.lottery-picker-current {
+  display: none;
+}
+
+.advanced-tool-select {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 160px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.advanced-tool-select select {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  padding: 8px 12px;
+  font-family: var(--font);
+}
+
+.sim-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(4, 10, 18, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.sim-modal {
+  width: min(560px, 100%);
+  max-height: min(86vh, 900px);
+  overflow: auto;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-solid) 92%, #000);
+  padding: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.sim-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.sim-modal-head strong {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.05rem;
+}
+
+.sim-modal-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.sim-modal .lot-simulator,
+.sim-modal .section.panel {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.sim-modal .odds-head-line,
+.sim-modal .boost-honest {
+  display: none;
 }
 
 .build-steps {
@@ -4929,30 +5100,6 @@ a {
     margin-bottom: 10px;
   }
 
-  .lottery-mobile-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-    padding: 8px 12px;
-    border-radius: 14px;
-    border: 1px solid color-mix(in srgb, var(--chip, var(--accent)) 50%, var(--line));
-    background: color-mix(in srgb, var(--chip, var(--accent)) 14%, rgba(0, 0, 0, 0.28));
-  }
-
-  .lottery-mobile-head .lottery-logo-img {
-    width: auto;
-    max-width: 120px;
-    height: 26px;
-    max-height: 26px;
-  }
-
-  .lottery-mobile-name {
-    font-family: var(--display);
-    font-weight: 700;
-    font-size: 0.95rem;
-  }
-
   .lottery-rail {
     display: flex;
     margin-bottom: 0;
@@ -4965,19 +5112,23 @@ a {
   .lottery-chip {
     flex: 0 0 auto;
     scroll-snap-align: start;
-    min-width: 86px;
-    width: 86px;
-    min-height: 64px;
-    padding: 8px 6px;
+    min-width: 64px;
+    width: 64px;
+    min-height: 58px;
+    padding: 8px 4px;
     flex-direction: column;
     gap: 4px;
   }
 
-  .lottery-chip .lottery-logo-img {
-    width: 100%;
-    max-width: 72px;
-    height: 22px;
-    max-height: 22px;
+  .lottery-chip-desktop {
+    display: none;
+  }
+
+  .lottery-chip-mobile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
   }
 
   .lottery-chip-label {
@@ -4995,26 +5146,57 @@ a {
     color: #fff;
   }
 
-  .quick-play-banner {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 10px;
-    padding: 12px 14px;
-    border-radius: 14px;
-    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  .gerar-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
 
-  .quick-play-banner strong {
-    display: block;
-    font-size: 0.95rem;
+  .gerar-mode-bar {
+    width: 100%;
   }
 
-  .quick-play-banner p {
-    margin: 2px 0 0;
-    font-size: 0.75rem;
-    color: var(--muted);
+  .gerar-extra-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .gerar-extra-actions .btn {
+    min-height: 42px;
+    width: 100%;
+    justify-content: center;
+    padding-inline: 10px;
+  }
+
+  .gerar-extra-actions .btn:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .build-steps {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .sim-modal-backdrop {
+    padding: 0;
+    align-items: end;
+  }
+
+  .sim-modal {
+    width: 100%;
+    max-height: 88vh;
+    border-radius: 18px 18px 0 0;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Volante: não repetir logo gigante — picker já mostra a loteria */
+  .is-mobile .lottery-title {
+    display: none;
+  }
+
+  .is-mobile .volante-subtitle {
+    margin-top: 0;
   }
 
   .volante-subtitle,

@@ -43,11 +43,10 @@ export function OnboardingTip({ onStartQuick, onStartBuild }: Props) {
             <strong>Volante</strong> — você marca as bolas e sorteia.
           </li>
           <li>
-            <strong>Avançado / Peneira</strong> — estatística dos últimos concursos só na sua
-            seleção (possível, não certeza).
+            <strong>Montar guia</strong> — passos: loteria → possíveis → quantos jogos → gerar.
           </li>
           <li>
-            <strong>Simulador</strong> — testa seu lote nos últimos 30 resultados reais.
+            <strong>Simulador</strong> — abre em tela própria e testa o lote no histórico real.
           </li>
         </ol>
         <p className="sieve-disclaimer">
