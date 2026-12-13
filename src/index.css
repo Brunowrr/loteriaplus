@@ -1294,6 +1294,95 @@ a {
   display: none;
 }
 
+.nav-logout-mobile {
+  display: none;
+}
+
+.tools-hub,
+.tools-screen {
+  display: grid;
+  gap: 12px;
+}
+
+.tools-hub-intro h2 {
+  margin: 0 0 4px;
+  font-family: var(--display);
+  font-size: 1.2rem;
+}
+
+.tools-hub-intro p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.tools-hub-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.tools-hub-card {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-solid) 80%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.tools-hub-card:hover,
+.tools-hub-card:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.tools-hub-card strong {
+  font-family: var(--display);
+  font-size: 1rem;
+}
+
+.tools-hub-card span {
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.tools-screen-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tools-screen-head > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tools-screen-head strong {
+  font-family: var(--display);
+  font-size: 1.05rem;
+}
+
+.tools-screen-head span {
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.tools-screen-body {
+  min-width: 0;
+}
+
+@media (min-width: 721px) {
+  .tools-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .build-steps {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -4949,6 +5038,36 @@ a {
 
   .nav-tabs-desktop {
     display: none;
+  }
+
+  .nav-logout-mobile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  .is-mobile .auto-hero .section-head {
+    display: none;
+  }
+
+  .is-mobile .auto-hero .auto-daily.embedded {
+    margin-top: 0;
+  }
+
+  .tools-hub-card {
+    min-height: 56px;
+  }
+
+  .tools-hub-intro {
+    margin-bottom: 2px;
   }
 
   .mobile-bottom-nav {
