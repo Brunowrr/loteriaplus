@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const KEY = 'loteriaplus-onboard-v2'
+const KEY = 'loteriaplus-onboard-v3'
 
 type Props = {
   onStartQuick: () => void
@@ -37,16 +37,16 @@ export function OnboardingTip({ onStartQuick, onStartBuild }: Props) {
         <h3 id="onboard-title">Como usar o LoteriaPlus</h3>
         <ol className="onboard-steps">
           <li>
-            <strong>Rápido</strong> — digite o valor e gere o lote do dia.
+            <strong>Gerar</strong> — Rápido (orçamento) ou Volante (marcar bolas).
           </li>
           <li>
-            <strong>Volante</strong> — você marca as bolas e sorteia.
+            <strong>Ferramentas</strong> — estatística, peneira e simulador, cada um na sua tela.
           </li>
           <li>
-            <strong>Montar guia</strong> — passos: loteria → possíveis → quantos jogos → gerar.
+            <strong>Jogos</strong> — salvos, conferência e banca.
           </li>
           <li>
-            <strong>Simulador</strong> — abre em tela própria e testa o lote no histórico real.
+            <strong>Prêmios</strong> — resultados oficiais da Caixa.
           </li>
         </ol>
         <p className="sieve-disclaimer">
@@ -74,7 +74,7 @@ export function OnboardingTip({ onStartQuick, onStartBuild }: Props) {
               onStartBuild()
             }}
           >
-            Montar meu jogo
+            Ver ferramentas
           </button>
         </div>
       </div>
