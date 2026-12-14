@@ -1,6 +1,12 @@
 import { LOTTERIES } from '../data/lotteries'
 import type { BatchPrizeOdds, GeneratedGame, LotteryId, OddsInfo } from '../types/lottery'
 import { combinations, formatBigNumber, formatPercent } from './math'
+import {
+  diaDeSorteMonthHitChance,
+  matchesCloverBand,
+  teamCount,
+  timemaniaTeamHitChance,
+} from './prizeRules'
 
 export function calcOdds(lotteryId: LotteryId, pick: number, gamesCount: number): OddsInfo {
   const cfg = LOTTERIES[lotteryId]
@@ -17,11 +23,17 @@ export function calcOdds(lotteryId: LotteryId, pick: number, gamesCount: number)
     total = combinations(pool, pick)
   }
 
+  // Espaço do bilhete (dezenas × extra). Jackpot de dezenas = 1/total; mês/time são faixas à parte.
+  let ticketSpace = total
+  if (lotteryId === 'diadesorte') ticketSpace = total * 12
+  if (lotteryId === 'timemania') ticketSpace = total * Math.max(1, teamCount())
+
   const chanceOne = total > 0 ? 1 / total : 0
   const chanceN = total > 0 ? 1 - (1 - 1 / total) ** gamesCount : 0
 
   return {
     totalCombinations: total,
+    ticketSpace,
     chanceOneGame: `1 em ${formatBigNumber(total)}`,
     chancePercent: formatPercent(chanceOne * 100),
     chanceNGames:
@@ -33,28 +45,59 @@ export function calcOdds(lotteryId: LotteryId, pick: number, gamesCount: number)
   }
 }
 
-/** Probabilidade exata de k acertos (hipergeométrica / Super Sete). */
+/** Hipergeométrica: P(exatamente k acertos nas dezenas). */
+export function hypergeometricHits(
+  pool: number,
+  drawn: number,
+  pick: number,
+  hitsNeeded: number,
+): number {
+  const wrongPool = pool - drawn
+  const needWrong = pick - hitsNeeded
+  if (hitsNeeded > drawn || needWrong > wrongPool || hitsNeeded > pick || needWrong < 0) return 0
+  return (combinations(drawn, hitsNeeded) * combinations(wrongPool, needWrong)) / combinations(pool, pick)
+}
+
+/** P(exatamente c trevos) numa aposta simples 2-em-6, sorteio 2-em-6. */
+export function cloverHitChance(cloverHits: number, cloverPick = 2): number {
+  const cloverPool = 6
+  const cloverDrawn = 2
+  return hypergeometricHits(cloverPool, cloverDrawn, cloverPick, cloverHits)
+}
+
+/**
+ * Probabilidade exata de k acertos (hipergeométrica / Super Sete).
+ * Dupla Sena: chance em **um** sorteio (use calcPrizeOdds para união dos dois).
+ * +Milionária: só dezenas — use maisMilionariaTierChance para faixa completa.
+ */
 export function prizeChanceByHits(lotteryId: LotteryId, pick: number, hitsNeeded: number): number {
   const cfg = LOTTERIES[lotteryId]
   if (lotteryId === 'supersete') {
     return (combinations(7, hitsNeeded) * 9 ** (7 - hitsNeeded)) / 10 ** 7
   }
   if (lotteryId === 'maismilionaria') {
-    // Aproxima só pelas dezenas (trevos à parte)
-    const pool = 50
-    const drawn = 6
-    const needWrong = pick - hitsNeeded
-    if (hitsNeeded > drawn || needWrong > pool - drawn || hitsNeeded > pick) return 0
-    return (combinations(drawn, hitsNeeded) * combinations(pool - drawn, needWrong)) / combinations(pool, pick)
+    return hypergeometricHits(50, 6, pick, hitsNeeded)
   }
 
   const pool = cfg.max - cfg.min + 1
-  // drawnCount = sorteio oficial (Time 7 ≠ pick 10; Fácil cartela 16–20 ainda sorteia 15)
   const drawn = cfg.drawnCount ?? (lotteryId === 'lotomania' ? 20 : cfg.pick)
-  const wrongPool = pool - drawn
-  const needWrong = pick - hitsNeeded
-  if (hitsNeeded > drawn || needWrong > wrongPool || hitsNeeded > pick || needWrong < 0) return 0
-  return (combinations(drawn, hitsNeeded) * combinations(wrongPool, needWrong)) / combinations(pool, pick)
+  return hypergeometricHits(pool, drawn, pick, hitsNeeded)
+}
+
+/** Chance de uma faixa +Milionária (dezenas × trevos). Aposta simples: 2 trevos. */
+export function maisMilionariaTierChance(
+  pick: number,
+  hits: number,
+  cloverMin: number,
+  cloverMax: number,
+  cloverPick = 2,
+): number {
+  const pHits = hypergeometricHits(50, 6, pick, hits)
+  let pClover = 0
+  for (let c = cloverMin; c <= cloverMax; c++) {
+    pClover += cloverHitChance(c, cloverPick)
+  }
+  return pHits * pClover
 }
 
 /** Alvo de cobertura condicional padrão da modalidade. */
@@ -68,6 +111,8 @@ export type PrizeTierOdds = {
   label: string
   chanceOne: number
   chanceN: number
+  cloverMin?: number
+  cloverMax?: number
 }
 
 export type PrizeOddsSummary = {
@@ -82,12 +127,19 @@ export type PrizeOddsSummary = {
   jackpotOne: number
   jackpotN: number
   jackpotLabel: string
+  /** Notas honestas (ex.: Dupla = 2 sorteios) */
+  note?: string
 }
 
 function chanceAtLeastOne(pOne: number, gamesCount: number): number {
   if (pOne <= 0) return 0
   if (pOne >= 1) return 1
   return 1 - (1 - pOne) ** Math.max(1, gamesCount)
+}
+
+/** União de dois sorteios independentes com a mesma P(evento) por sorteio. */
+function unionTwoIndependent(pSingle: number): number {
+  return chanceAtLeastOne(pSingle, 2)
 }
 
 /**
@@ -102,7 +154,73 @@ export function calcPrizeOdds(
   const cfg = LOTTERIES[lotteryId]
   const nGames = Math.max(1, gamesCount)
 
-  // Lotomania: 0 acertos também premia — tratar à parte na soma
+  // ——— +Milionária: faixas dezenas × trevos ———
+  if (lotteryId === 'maismilionaria') {
+    const tiers = cfg.prizeTiers.map((tier) => {
+      const cMin = tier.cloverMin ?? 0
+      const cMax = tier.cloverMax ?? 2
+      const chanceOne = maisMilionariaTierChance(pick, tier.hits, cMin, cMax)
+      return {
+        hits: tier.hits,
+        label: tier.label,
+        chanceOne,
+        chanceN: chanceAtLeastOne(chanceOne, nGames),
+        cloverMin: cMin,
+        cloverMax: cMax,
+      }
+    })
+    const anyPrizeOne = Math.min(
+      1,
+      tiers.reduce((acc, t) => acc + t.chanceOne, 0),
+    )
+    return {
+      minHits: 2,
+      minLabel: '2 + 1 trevo',
+      anyPrizeOne,
+      anyPrizeN: chanceAtLeastOne(anyPrizeOne, nGames),
+      gamesCount: nGames,
+      tiers,
+      jackpotOne: tiers[0]?.chanceOne ?? 0,
+      jackpotN: tiers[0]?.chanceN ?? 0,
+      jackpotLabel: tiers[0]?.label ?? '6 + 2 trevos',
+      note: 'Odds com dezenas e trevos (aposta simples 6+2).',
+    }
+  }
+
+  // ——— Dupla Sena: dois sorteios independentes ———
+  if (lotteryId === 'duplasena') {
+    const exact = cfg.prizeTiers.map((tier) => ({
+      hits: tier.hits,
+      label: tier.label,
+      pExactOneDraw: prizeChanceByHits(lotteryId, pick, tier.hits),
+    }))
+    const pAnyOneDraw = exact.reduce((s, t) => s + t.pExactOneDraw, 0)
+    const tiers = exact.map((t) => {
+      const chanceOne = unionTwoIndependent(t.pExactOneDraw)
+      return {
+        hits: t.hits,
+        label: t.label,
+        chanceOne,
+        chanceN: chanceAtLeastOne(chanceOne, nGames),
+      }
+    })
+    // Qualquer premiação: pelo menos um sorteio com ≥4 acertos
+    const anyPrizeOne = unionTwoIndependent(pAnyOneDraw)
+    const jackpotOne = unionTwoIndependent(exact[0]?.pExactOneDraw ?? 0)
+    return {
+      minHits: 4,
+      minLabel: 'Quadra',
+      anyPrizeOne,
+      anyPrizeN: chanceAtLeastOne(anyPrizeOne, nGames),
+      gamesCount: nGames,
+      tiers,
+      jackpotOne,
+      jackpotN: chanceAtLeastOne(jackpotOne, nGames),
+      jackpotLabel: 'Sena (em ao menos 1 sorteio)',
+      note: 'Dupla Sena: união dos 2 sorteios (independentes). Faixas = chance daquele placar em ao menos um sorteio.',
+    }
+  }
+
   const tiers = cfg.prizeTiers.map((tier) => {
     const chanceOne = prizeChanceByHits(lotteryId, pick, tier.hits)
     return {
@@ -110,16 +228,33 @@ export function calcPrizeOdds(
       label: tier.label,
       chanceOne,
       chanceN: chanceAtLeastOne(chanceOne, nGames),
+      cloverMin: tier.cloverMin,
+      cloverMax: tier.cloverMax,
     }
   })
 
   let anyPrizeOne = 0
   if (lotteryId === 'lotomania') {
-    // faixas 15–20 + 0 (sem overlap)
     anyPrizeOne = tiers.reduce((acc, t) => acc + t.chanceOne, 0)
   } else {
-    // faixas são "exatamente K" e disjuntas → soma = P(acertar alguma)
     anyPrizeOne = tiers.reduce((acc, t) => acc + t.chanceOne, 0)
+  }
+
+  // Timemania / Dia de Sorte: extras oficiais aumentam P(qualquer premiação)
+  let note: string | undefined
+  if (lotteryId === 'timemania') {
+    const pTeam = timemaniaTeamHitChance()
+    const pDez = anyPrizeOne
+    anyPrizeOne = 1 - (1 - pDez) * (1 - pTeam)
+    note = `Inclui Time do Coração (~1 em ${Math.round(1 / pTeam)}).`
+  } else if (lotteryId === 'diadesorte') {
+    const pMonth = diaDeSorteMonthHitChance()
+    const pDez = anyPrizeOne
+    anyPrizeOne = 1 - (1 - pDez) * (1 - pMonth)
+    note = 'Inclui Mês da Sorte (1 em 12).'
+  } else if (lotteryId === 'supersete') {
+    note =
+      'Super Sete: acerto = dígito na coluna certa (7 colunas × 0–9). Não é dezena de urna.'
   }
 
   anyPrizeOne = Math.min(1, Math.max(0, anyPrizeOne))
@@ -138,6 +273,7 @@ export function calcPrizeOdds(
     jackpotOne: tiers[0]?.chanceOne ?? 0,
     jackpotN: tiers[0]?.chanceN ?? 0,
     jackpotLabel: topTier?.label ?? 'prêmio máximo',
+    note,
   }
 }
 
@@ -240,7 +376,6 @@ export function calcBatchPrizeOdds(games: GeneratedGame[]): BatchPrizeOdds | nul
   const avgJackOne =
     perGame.reduce((s, p) => s + p.jackpotOne, 0) / Math.max(1, perGame.length)
 
-  // Correção: interpola entre 1 jogo e união independente via N efetivo
   const anyPrize = chanceAtLeastOne(avgAnyOne, effectiveGames)
   const jackpot = chanceAtLeastOne(avgJackOne, effectiveGames)
 
@@ -334,3 +469,5 @@ export function optimizeFromSelectedPool(
     label: `pool ${selectedCount} · cartela ${quantity} · ${gamesCount} jogo(s) · ${minLabel}→${maxLabel}`,
   }
 }
+
+export { matchesCloverBand }

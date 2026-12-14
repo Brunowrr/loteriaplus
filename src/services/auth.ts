@@ -1,8 +1,16 @@
 /**
- * Gate client-side para GitHub Pages (sem backend).
+ * Gate visual client-side para GitHub Pages (sem backend).
  * Credenciais NÃO ficam em texto puro — só o hash SHA-256 com salt.
- * Isso impede leitura casual no repo; não é autenticação de servidor.
+ * Isso impede leitura casual no repo.
+ *
+ * NÃO é segurança de servidor: o bundle e o hash estão no cliente.
+ * Qualquer pessoa com DevTools pode contornar. Serve só para limitar
+ * curiosos na demo pública — não protege dados sensíveis.
  */
+
+/** Texto para UI — limitações honestas (sem backend). */
+export const AUTH_SECURITY_NOTICE =
+  'Autenticação só no navegador (GitHub Pages, sem servidor). Não é login seguro: o hash está no cliente e pode ser contornado. Não use senha de outros serviços. Sessão e senha nunca entram no backup.'
 
 const SALT = 'loteriaplus-v1'
 /** sha256(`${SALT}:${user}:${pass}`) — gerado offline; senha nunca no código */

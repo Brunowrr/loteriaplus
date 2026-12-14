@@ -5,6 +5,11 @@ import { compareGroupToResult, minPrizeHits } from '../services/checker'
 import { getRefineProfile } from '../services/refineRules'
 import { padNumber } from '../services/math'
 import type { BankrollSettings, PerformanceEntry } from '../services/storage'
+import {
+  messageClearAllGames,
+  messageRemoveGame,
+  messageRemoveGroup,
+} from '../services/storage'
 import { copyText, formatGamesText, printGamesSheet } from '../services/volante'
 import { Ball } from './Ball'
 import { BankrollPanel } from './BankrollPanel'
@@ -154,6 +159,11 @@ export function SavedGames({
   checking,
 }: Props) {
   const [filterLottery, setFilterLottery] = useState<LotteryId | 'all'>('all')
+  const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'checked' | 'prized'>(
+    'all',
+  )
+  const [filterContest, setFilterContest] = useState('')
+  const [filterPeriod, setFilterPeriod] = useState<'all' | '7d' | '30d' | '90d'>('all')
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [editContest, setEditContest] = useState<Record<string, string>>({})
   const [showPerf, setShowPerf] = useState(false)
@@ -161,13 +171,45 @@ export function SavedGames({
     () => typeof window === 'undefined' || !window.matchMedia('(max-width: 720px)').matches,
   )
   const fileRef = useRef<HTMLInputElement>(null)
+  /** Conteúdo do arquivo aguardando escolha Substituir / Mesclar / Cancelar */
+  const [pendingRestore, setPendingRestore] = useState<string | null>(null)
 
-  const groups = useMemo(() => buildGroups(games), [games])
+  const filteredGames = useMemo(() => {
+    const contestQ = filterContest.trim()
+    const now = Date.now()
+    const periodMs =
+      filterPeriod === '7d'
+        ? 7 * 864e5
+        : filterPeriod === '30d'
+          ? 30 * 864e5
+          : filterPeriod === '90d'
+            ? 90 * 864e5
+            : null
+
+    return games.filter((g) => {
+      if (filterLottery !== 'all' && g.lotteryId !== filterLottery) return false
+      if (filterStatus === 'pending' && g.checked) return false
+      if (filterStatus === 'checked' && !g.checked) return false
+      if (filterStatus === 'prized' && !(g.checked && g.prized)) return false
+      if (contestQ) {
+        const c = g.targetContest != null ? String(g.targetContest) : ''
+        const m = g.matchedContest != null ? String(g.matchedContest) : ''
+        if (!c.includes(contestQ) && !m.includes(contestQ)) return false
+      }
+      if (periodMs != null) {
+        const t = Date.parse(g.createdAt)
+        if (!Number.isFinite(t) || now - t > periodMs) return false
+      }
+      return true
+    })
+  }, [games, filterLottery, filterStatus, filterContest, filterPeriod])
+
+  const groups = useMemo(() => buildGroups(filteredGames), [filteredGames])
 
   const lotteryIds = useMemo(() => {
-    const ids = new Set(groups.map((g) => g.lotteryId))
+    const ids = new Set(games.map((g) => g.lotteryId))
     return (Object.keys(LOTTERIES) as LotteryId[]).filter((id) => ids.has(id))
-  }, [groups])
+  }, [games])
 
   const flatLots = useMemo(() => {
     const visible =
@@ -217,15 +259,15 @@ export function SavedGames({
           <p>Organizado por concurso · novas gerações entram no mesmo grupo</p>
         </div>
         <div className="actions" style={{ marginTop: 0 }}>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onExport} disabled={!games.length}>
-            Exportar
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onExport}>
+            Backup completo
           </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => fileRef.current?.click()}
           >
-            Importar
+            Restaurar
           </button>
           <input
             ref={fileRef}
@@ -237,10 +279,7 @@ export function SavedGames({
               e.target.value = ''
               if (!file) return
               const raw = await file.text()
-              const replace = window.confirm(
-                'OK = substituir todos os jogos\nCancelar = mesclar com os atuais',
-              )
-              onImport(raw, replace ? 'replace' : 'merge')
+              setPendingRestore(raw)
             }}
           />
           <button
@@ -260,11 +299,63 @@ export function SavedGames({
           <button type="button" className="btn btn-primary" onClick={onCheckAll} disabled={!games.length || checking}>
             {checking ? 'Conferindo…' : 'Conferir todos'}
           </button>
-          <button type="button" className="btn btn-danger" onClick={onClear} disabled={!games.length}>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={!games.length}
+            onClick={() => {
+              if (!window.confirm(messageClearAllGames(games.length))) return
+              onClear()
+            }}
+          >
             Limpar
           </button>
         </div>
       </div>
+
+      {pendingRestore && (
+        <div className="restore-choice" role="dialog" aria-labelledby="restore-choice-title">
+          <h4 id="restore-choice-title">Restaurar backup</h4>
+          <p>
+            Escolha uma ação. <strong>Cancelar</strong> não altera nenhum dado.
+            Auth/login nunca é importado. Em falha, os dados anteriores são restaurados.
+          </p>
+          <div className="restore-choice-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const raw = pendingRestore
+                setPendingRestore(null)
+                onImport(raw, 'replace')
+              }}
+            >
+              Substituir
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                const raw = pendingRestore
+                setPendingRestore(null)
+                onImport(raw, 'merge')
+              }}
+            >
+              Mesclar
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => {
+                setPendingRestore(null)
+                onNotify('Restauração cancelada — nenhum dado foi alterado')
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {showBank && (
         <BankrollPanel games={games} bankroll={bankroll} onChange={onBankrollChange} />
@@ -274,41 +365,89 @@ export function SavedGames({
         <PerformancePanel entries={performance} onClear={onClearPerformance} />
       )}
 
-      {lotteryIds.length > 1 && (
-        <div className="saved-lottery-filters" role="tablist" aria-label="Filtrar loteria">
+      <div className="saved-lottery-filters" role="tablist" aria-label="Filtrar loteria">
+        <button
+          type="button"
+          className={`gerar-mode-chip ${filterLottery === 'all' ? 'is-on' : ''}`}
+          onClick={() => {
+            setFilterLottery('all')
+            setOpenKey(null)
+          }}
+        >
+          Todas
+        </button>
+        {lotteryIds.map((id) => (
           <button
+            key={id}
             type="button"
-            className={`gerar-mode-chip ${filterLottery === 'all' ? 'is-on' : ''}`}
+            className={`gerar-mode-chip ${filterLottery === id ? 'is-on' : ''}`}
+            style={
+              filterLottery === id
+                ? { background: LOTTERIES[id].color, color: '#0b1220' }
+                : undefined
+            }
             onClick={() => {
-              setFilterLottery('all')
+              setFilterLottery(id)
               setOpenKey(null)
             }}
           >
-            Todas
+            {LOTTERIES[id].shortName || LOTTERIES[id].name}
           </button>
-          {lotteryIds.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className={`gerar-mode-chip ${filterLottery === id ? 'is-on' : ''}`}
-              style={
-                filterLottery === id
-                  ? { background: LOTTERIES[id].color, color: '#0b1220' }
-                  : undefined
-              }
-              onClick={() => {
-                setFilterLottery(id)
-                setOpenKey(null)
-              }}
-            >
-              {LOTTERIES[id].shortName || LOTTERIES[id].name}
-            </button>
-          ))}
-        </div>
-      )}
+        ))}
+      </div>
+
+      <div className="saved-lottery-filters" role="tablist" aria-label="Filtrar status">
+        {(
+          [
+            ['all', 'Todos'],
+            ['pending', 'Pendentes'],
+            ['checked', 'Conferidos'],
+            ['prized', 'Premiados'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`gerar-mode-chip ${filterStatus === id ? 'is-on' : ''}`}
+            onClick={() => setFilterStatus(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="saved-lottery-filters saved-extra-filters">
+        <label className="saved-filter-field">
+          Concurso
+          <input
+            type="search"
+            inputMode="numeric"
+            placeholder="nº"
+            value={filterContest}
+            onChange={(e) => setFilterContest(e.target.value)}
+          />
+        </label>
+        <label className="saved-filter-field">
+          Período
+          <select
+            value={filterPeriod}
+            onChange={(e) => setFilterPeriod(e.target.value as typeof filterPeriod)}
+          >
+            <option value="all">Todos</option>
+            <option value="7d">7 dias</option>
+            <option value="30d">30 dias</option>
+            <option value="90d">90 dias</option>
+          </select>
+        </label>
+        <span className="muted saved-filter-count">
+          {filteredGames.length}/{games.length} jogo(s)
+        </span>
+      </div>
 
       {!games.length ? (
         <div className="empty">Nenhum jogo salvo ainda.</div>
+      ) : !filteredGames.length ? (
+        <div className="empty">Nenhum jogo com estes filtros.</div>
       ) : (
         <div className="saved-lottery-stack">
           {flatLots.map((lot) => (
@@ -463,6 +602,14 @@ export function SavedGames({
                                   <div className="game-meta" style={{ marginTop: 0 }}>
                                     Gerado em {dayLabelOf(g.createdAt)}
                                     {timeLabelOf(g.createdAt) ? ` · ${timeLabelOf(g.createdAt)}` : ''}
+                                    {g.strategyTags?.length
+                                      ? ` · origem: ${g.strategyTags.slice(0, 4).join(', ')}`
+                                      : g.batchId
+                                        ? ` · lote ${g.batchId.slice(0, 8)}`
+                                        : ''}
+                                    {g.checked && g.matchedContest != null
+                                      ? ` · conferido no #${g.matchedContest}`
+                                      : ''}
                                   </div>
                                   <div className="draw-balls saved-game-balls">
                                     {g.numbers.map((n, nIdx) => {
@@ -509,7 +656,16 @@ export function SavedGames({
                                     <button
                                       type="button"
                                       className="btn btn-danger btn-sm"
-                                      onClick={() => onRemove(g.id)}
+                                      onClick={() => {
+                                        if (
+                                          !window.confirm(
+                                            messageRemoveGame(g, `Jogo ${idx + 1}`),
+                                          )
+                                        ) {
+                                          return
+                                        }
+                                        onRemove(g.id)
+                                      }}
                                     >
                                       Remover
                                     </button>
@@ -648,7 +804,20 @@ export function SavedGames({
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
-                              onClick={() => onRemoveGames(group.games.map((g) => g.id))}
+                              onClick={() => {
+                                if (
+                                  !window.confirm(
+                                    messageRemoveGroup({
+                                      lotteryName: lot.cfg.name,
+                                      contestLabel: title,
+                                      count: group.games.length,
+                                    }),
+                                  )
+                                ) {
+                                  return
+                                }
+                                onRemoveGames(group.games.map((g) => g.id))
+                              }}
                             >
                               Remover grupo
                             </button>

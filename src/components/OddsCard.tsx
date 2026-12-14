@@ -66,6 +66,7 @@ export function OddsCard({
       </div>
       <p className="odds-honest-note">
         Valores combinatórios — não são tip de lucro. Subir % = mais jogos na mesma cartela.
+        {oneGame.note ? ` ${oneGame.note}` : ''}
       </p>
 
       <div className="odds-grid">
@@ -152,7 +153,11 @@ export function OddsCard({
 
       <div className="odds-mini-foot">
         <span>
-          Combinações: {combos.totalCombinations.toLocaleString('pt-BR')} · {minLabel} → {maxLabel}
+          Combinações (dezenas): {combos.totalCombinations.toLocaleString('pt-BR')}
+          {combos.ticketSpace != null && combos.ticketSpace !== combos.totalCombinations
+            ? ` · bilhete: ${combos.ticketSpace.toLocaleString('pt-BR')}`
+            : ''}{' '}
+          · {minLabel} → {maxLabel}
         </span>
       </div>
 

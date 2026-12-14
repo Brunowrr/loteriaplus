@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fetchContest, fetchLatest } from '../services/api'
+import { describeContestFreshness, fetchContest, fetchLatest } from '../services/api'
 import { formatMoney, padNumber } from '../services/math'
 import type { ContestResult, LotteryConfig } from '../types/lottery'
 import { Ball } from './Ball'
@@ -11,14 +11,28 @@ type Props = {
   history?: ContestResult[]
   loading?: boolean
   error?: string | null
+  warning?: string | null
+  freshness?: string | null
+  /** Atualização manual forçada (invalida soft cache). */
+  onRefreshLatest?: () => void | Promise<void>
 }
 
-export function PrizeInfo({ config, contest: latest, history = [], loading, error }: Props) {
+export function PrizeInfo({
+  config,
+  contest: latest,
+  history = [],
+  loading,
+  error,
+  warning,
+  freshness,
+  onRefreshLatest,
+}: Props) {
   const [view, setView] = useState<ContestResult | null>(latest)
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [jump, setJump] = useState('')
   const [reveal, setReveal] = useState(0)
+  const localFreshness = freshness ?? (view ? describeContestFreshness(view) : null)
 
   useEffect(() => {
     setView(latest)
@@ -91,6 +105,24 @@ export function PrizeInfo({ config, contest: latest, history = [], loading, erro
       setJump(String(data.concurso))
     } catch {
       setLocalError('Falha ao buscar o último concurso')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function refreshNow() {
+    setBusy(true)
+    setLocalError(null)
+    try {
+      if (onRefreshLatest) {
+        await onRefreshLatest()
+        return
+      }
+      const data = await fetchLatest(config.id, { force: true })
+      setView(data)
+      setJump(String(data.concurso))
+    } catch {
+      setLocalError('Não foi possível atualizar — mantendo dados anteriores se houver')
     } finally {
       setBusy(false)
     }
@@ -176,11 +208,29 @@ export function PrizeInfo({ config, contest: latest, history = [], loading, erro
           >
             Último
           </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void refreshNow()}
+            disabled={busy || loading}
+            title="Consulta a rede de novo (não usa só o cache)"
+          >
+            Atualizar
+          </button>
         </div>
       </div>
 
       {(loading || busy) && <p className="muted prize-status">Buscando resultado da Caixa…</p>}
       {showError && <p className="prize-error">{showError}</p>}
+      {!showError && warning && <p className="prize-warning">{warning}</p>}
+      {localFreshness && !loading && (
+        <p
+          className="prize-freshness"
+          title="Estado ≠ data do sorteio. Cache não é declarado como atualizado."
+        >
+          {localFreshness}
+        </p>
+      )}
 
       {view && !loading && (
         <>

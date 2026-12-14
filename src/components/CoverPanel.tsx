@@ -77,8 +77,9 @@ export function CoverPanel({ lotteryId, filters, frequencies, onApply }: Props) 
         <span className="odds-badge">cobertura</span>
       </div>
       <p className="boost-honest">
-        Garantia <strong>condicional</strong>: vale se o sorteio estiver dentro da base de{' '}
-        {pool.length} dezenas. Filtros extras podem enfraquecer a cobertura.
+        Cobertura <strong>condicional e aproximada</strong> (amostra gulosa, não wheel
+        exaustivo): vale se as {cfg.drawnCount} sorteadas estiverem na base de {pool.length}{' '}
+        dezenas. Filtros extras e sobreposição podem enfraquecer a garantia.
       </p>
 
       <label className="boost-budget-field">

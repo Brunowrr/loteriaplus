@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { login } from '../services/auth'
+import { AUTH_SECURITY_NOTICE, login } from '../services/auth'
 
 type Props = {
   onSuccess: () => void
@@ -44,7 +44,7 @@ export function LoginScreen({ onSuccess }: Props) {
           <h1>
             Loteria<span>Plus</span>
           </h1>
-          <p>Acesso restrito · sistema em estágio final</p>
+          <p>Acesso restrito · Loterias Plus 2.0</p>
         </div>
 
         <label className="login-field">
@@ -92,10 +92,11 @@ export function LoginScreen({ onSuccess }: Props) {
           {busy ? 'Validando…' : 'Entrar'}
         </button>
 
-        <p className="login-foot">Credenciais protegidas por hash · sessão local</p>
+        <p className="login-foot">Gate visual · hash local · sem servidor de auth</p>
+        <p className="login-disclaimer">{AUTH_SECURITY_NOTICE}</p>
         <p className="login-disclaimer">
-          Ferramenta de organização e matemática combinatória das loterias da Caixa. Não há
-          garantia de lucro — jogue só com banca que você pode perder.
+          Ferramenta de organização e matemática combinatória das loterias da Caixa — sem
+          garantia de lucro; jogue só com banca que você pode perder.
         </p>
       </form>
     </div>

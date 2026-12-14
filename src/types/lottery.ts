@@ -42,7 +42,16 @@ export interface LotteryConfig {
   coverHitsDefault?: number
   zeroPad: boolean
   filters: LotteryFilterSupport
-  prizeTiers: { hits: number; label: string }[]
+  /**
+   * Faixas oficiais. Para +Milionária use cloverMin/cloverMax
+   * (ex.: 6+2 → hits:6, cloverMin:2, cloverMax:2).
+   */
+  prizeTiers: {
+    hits: number
+    label: string
+    cloverMin?: number
+    cloverMax?: number
+  }[]
   description: string
 }
 
@@ -90,7 +99,13 @@ export interface GameFilters {
   team?: string
   month?: string
   clovers?: number[]
+  /** Super Sete legado: 1 dígito travado por coluna (−1 = livre). */
   columns?: number[]
+  /**
+   * Super Sete volante: dígitos marcados por coluna (0–9, até 3).
+   * Fonte da UI; `columns` espelha quando há exatamente 1 dígito.
+   */
+  columnPicks?: number[][]
   quantity: number
   gamesCount: number
   /** Mira faixa mínima, equilíbrio ou jackpot na montagem do lote */
@@ -107,6 +122,22 @@ export interface FrequencyStat {
   number: number
   count: number
   percent: number
+}
+
+/** Estado honesto dos dados oficiais (≠ data do sorteio). */
+export type DataFreshness = 'updated' | 'stale' | 'unavailable' | 'incomplete'
+
+/** Meta de origem/frescor — preenchida pelo cliente API (opcional em fixtures). */
+export type ContestFetchMeta = {
+  source: 'dev-proxy' | 'caixa' | 'mirror' | 'cache' | 'bff'
+  /** Fonte de rede original quando `source === 'cache'`. */
+  networkSource?: 'dev-proxy' | 'caixa' | 'mirror' | 'bff'
+  /** Quando o payload foi obtido da rede (não confundir com data do sorteio). */
+  fetchedAt: number
+  /** Quando a app consultou/serviu este dado. */
+  queriedAt?: number
+  fromCache: boolean
+  freshness?: DataFreshness
 }
 
 export interface ContestResult {
@@ -128,6 +159,8 @@ export interface ContestResult {
   }[]
   dataProximoConcurso?: string
   numeroConcursoProximo?: number
+  /** Origem e horário da busca (API) */
+  meta?: ContestFetchMeta
 }
 
 export type NumberTemperature = 'hot' | 'cold' | 'neutral'
@@ -243,6 +276,8 @@ export interface GeneratedGame {
 
 export interface OddsInfo {
   totalCombinations: number
+  /** Universo do bilhete (dezenas × mês/time quando aplicável) */
+  ticketSpace?: number
   chanceOneGame: string
   chancePercent: string
   chanceNGames: string

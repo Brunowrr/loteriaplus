@@ -2,6 +2,8 @@ import { padNumber } from '../services/math'
 import { Ball } from './Ball'
 import type { FrequencyStat, GameFilters, LotteryConfig } from '../types/lottery'
 
+export type VolantePaintMode = 'cycle' | 'select' | 'fix' | 'exclude'
+
 type Props = {
   config: LotteryConfig
   filters: GameFilters
@@ -9,8 +11,21 @@ type Props = {
   onToggle: (n: number) => void
   onSelectAll: () => void
   onClearSelection: () => void
+  onCompleteSelection?: () => void
   onPickHot?: (nums: number[]) => void
   compactLegend?: boolean
+  /** Mobile: pincel em vez do ciclo de 4 toques */
+  paintMode?: VolantePaintMode
+  onPaintModeChange?: (mode: VolantePaintMode) => void
+}
+
+/** Colunas da grade contínua (sem rótulos 00-09). */
+function gridColumns(config: LotteryConfig): number {
+  if (config.id === 'lotofacil') return 5
+  if (config.id === 'diadesorte') return 7
+  if (config.id === 'maismilionaria') return 10
+  if (config.max - config.min + 1 >= 80) return 10
+  return 10
 }
 
 export function NumberGrid({
@@ -20,19 +35,26 @@ export function NumberGrid({
   onToggle,
   onSelectAll,
   onClearSelection,
+  onCompleteSelection,
   onPickHot,
   compactLegend = false,
+  paintMode = 'cycle',
+  onPaintModeChange,
 }: Props) {
   const ranked = frequencies ?? []
   const topHot = ranked.slice(0, 10)
   const hotSet = new Set(topHot.map((f) => f.number))
   const coldSet = new Set(
-    [...ranked].sort((a, b) => a.count - b.count || a.number - b.number).slice(0, 8).map((f) => f.number),
+    [...ranked]
+      .sort((a, b) => a.count - b.count || a.number - b.number)
+      .slice(0, 8)
+      .map((f) => f.number),
   )
   const nums: number[] = []
   for (let n = config.min; n <= config.max; n++) nums.push(n)
 
   const isLotomania = config.id === 'lotomania'
+  const cols = gridColumns(config)
 
   function stateOf(n: number) {
     if (filters.fixed.includes(n)) return 'fixed' as const
@@ -62,34 +84,6 @@ export function NumberGrid({
     },
   ]
 
-  const isLotofacil = config.id === 'lotofacil'
-  const useDecadeRows =
-    isLotomania ||
-    config.id === 'megasena' ||
-    config.id === 'quina' ||
-    config.id === 'timemania' ||
-    config.id === 'duplasena' ||
-    config.id === 'maismilionaria'
-
-  // Lotofácil: grade 5×5; Mega/Time/Quina: fileiras por dezena (menos scroll no app)
-  const lotofacilRows = isLotofacil
-    ? Array.from({ length: 5 }, (_, row) => ({
-        label: `L${row + 1}`,
-        numbers: nums.filter((n) => Math.ceil(n / 5) === row + 1),
-      }))
-    : null
-
-  const decadeGroups = useDecadeRows
-    ? Array.from({ length: 10 }, (_, decade) => {
-        const start = decade * 10
-        const end = start + 9
-        return {
-          label: `${String(start).padStart(2, '0')}-${String(end).padStart(2, '0')}`,
-          numbers: nums.filter((n) => n >= start && n <= end),
-        }
-      }).filter((g) => g.numbers.length > 0)
-    : null
-
   const showLinhas = filters.strategies?.includes('lotofacil_linhas')
   const showColunas = filters.strategies?.includes('lotofacil_colunas')
 
@@ -99,12 +93,22 @@ export function NumberGrid({
   const allSelected =
     filters.selected.length >= total && filters.fixed.length === 0 && filters.excluded.length === 0
 
+  const paintModes: { id: VolantePaintMode; label: string; show: boolean }[] = [
+    { id: 'select', label: 'Marcar', show: true },
+    { id: 'fix', label: 'Fixar', show: !!config.filters.fix },
+    { id: 'exclude', label: 'Excluir', show: !!config.filters.exclude },
+  ]
+
   return (
-    <div>
+    <div className={isLotomania ? 'volante-lotomania' : undefined}>
       <div className={`click-legend ${compactLegend ? 'is-compact' : ''}`}>
         <div className="click-legend-top">
           <p className="click-legend-title">
-            {compactLegend ? 'Toque nas bolas · quentes marcadas no volante' : 'Clique na bola para alternar'}
+            {paintMode !== 'cycle'
+              ? 'Escolha o pincel e toque nas bolas'
+              : compactLegend
+                ? 'Toque nas bolas · quentes marcadas no volante'
+                : 'Clique na bola para alternar'}
           </p>
           <div className="click-legend-actions">
             <button
@@ -116,6 +120,19 @@ export function NumberGrid({
             >
               Todas
             </button>
+            {onCompleteSelection && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onCompleteSelection}
+                title={`Completa até ${filters.quantity} dezenas`}
+                disabled={
+                  filters.selected.length + filters.fixed.length >= filters.quantity
+                }
+              >
+                Completar
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -127,7 +144,25 @@ export function NumberGrid({
             </button>
           </div>
         </div>
-        {!compactLegend && (
+        {onPaintModeChange && (
+          <div className="volante-paint-bar" role="tablist" aria-label="Modo do volante">
+            {paintModes
+              .filter((m) => m.show)
+              .map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={paintMode === m.id}
+                  className={`gerar-mode-chip ${paintMode === m.id ? 'is-on' : ''}`}
+                  onClick={() => onPaintModeChange(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+          </div>
+        )}
+        {!compactLegend && paintMode === 'cycle' && (
           <div className="click-legend-items">
             {steps.map((s) => (
               <div key={s.label} className={`click-legend-item ${s.className}`}>
@@ -170,63 +205,27 @@ export function NumberGrid({
         </div>
       )}
 
-      {lotofacilRows ? (
-        <div className={`lotofacil-board ${showLinhas ? 'show-lines' : ''} ${showColunas ? 'show-cols' : ''}`}>
-          {lotofacilRows.map((group) => (
-            <div key={group.label} className="lotofacil-row" data-line={group.label}>
-              {group.numbers.map((n) => (
-                <Ball
-                  key={n}
-                  number={n}
-                  zeroPad={config.zeroPad}
-                  state={stateOf(n)}
-                  hot={hotSet.has(n)}
-                  cold={coldSet.has(n) && !hotSet.has(n)}
-                  color={config.color}
-                  onClick={() => onToggle(n)}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-      ) : decadeGroups ? (
-        <div className="decade-board">
-          {decadeGroups.map((group) => (
-            <div key={group.label} className="decade-row">
-              <span className="decade-tag">{group.label}</span>
-              <div className="decade-balls" aria-label={`Dezenas ${group.label}`}>
-                {group.numbers.map((n) => (
-                  <Ball
-                    key={n}
-                    number={n}
-                    zeroPad={config.zeroPad}
-                    state={stateOf(n)}
-                    hot={hotSet.has(n)}
-                    cold={coldSet.has(n) && !hotSet.has(n)}
-                    color={config.color}
-                    onClick={() => onToggle(n)}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="number-grid">
-          {nums.map((n) => (
-            <Ball
-              key={n}
-              number={n}
-              zeroPad={config.zeroPad}
-              state={stateOf(n)}
-              hot={hotSet.has(n)}
-              cold={coldSet.has(n) && !hotSet.has(n)}
-              color={config.color}
-              onClick={() => onToggle(n)}
-            />
-          ))}
-        </div>
-      )}
+      <div
+        className={`number-grid volante-balls ${config.id === 'lotofacil' ? 'is-lotofacil' : ''} ${
+          showLinhas ? 'show-lines' : ''
+        } ${showColunas ? 'show-cols' : ''}`}
+        style={{ ['--volante-cols' as string]: cols }}
+        role="group"
+        aria-label={`Volante ${config.shortName}`}
+      >
+        {nums.map((n) => (
+          <Ball
+            key={n}
+            number={n}
+            zeroPad={config.zeroPad}
+            state={stateOf(n)}
+            hot={hotSet.has(n)}
+            cold={coldSet.has(n) && !hotSet.has(n)}
+            color={config.color}
+            onClick={() => onToggle(n)}
+          />
+        ))}
+      </div>
     </div>
   )
 }

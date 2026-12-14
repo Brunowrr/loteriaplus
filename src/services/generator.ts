@@ -423,6 +423,7 @@ function generateSuperSete(
   lastDraw?: number[],
 ): number[] {
   const cols = [...(filters.columns ?? Array(7).fill(-1))]
+  const columnPicks = filters.columnPicks
   const strategies = filters.strategies
   const used = new Set<number>()
   const wantPar = strategies.includes('supersete_pares') && !strategies.includes('supersete_impares')
@@ -436,14 +437,21 @@ function generateSuperSete(
       return c
     }
 
-    let pool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    const marked = columnPicks?.[idx]?.filter((d) => Number.isInteger(d) && d >= 0 && d <= 9)
+    let pool =
+      marked && marked.length > 0 ? [...new Set(marked)] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     if (strategies.includes('evitar_ultimo') && lastDraw?.[idx] !== undefined) {
       pool = pool.filter((d) => d !== lastDraw[idx])
     }
     if (wantPar) pool = pool.filter((d) => d % 2 === 0)
     if (wantImpar) pool = pool.filter((d) => d % 2 !== 0)
     if (strategies.includes('supersete_sem_rep')) pool = pool.filter((d) => !used.has(d))
-    if (!pool.length) pool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => !used.has(d))
+    if (!pool.length) {
+      pool =
+        marked && marked.length > 0
+          ? [...new Set(marked)]
+          : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => !used.has(d))
+    }
     if (!pool.length) pool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
     if (

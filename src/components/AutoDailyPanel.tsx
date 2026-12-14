@@ -42,7 +42,8 @@ export function AutoDailyPanel({
   const cfg = LOTTERIES[lotteryId]
   const basePrice = BASE_TICKET_PRICE[lotteryId]
   const unitSimple = ticketUnitPrice(lotteryId, cfg.pick)
-  const defaultBudget = Math.max(Math.ceil(unitSimple * 5), unitSimple)
+  /** Sempre começa em 1 jogo simples desta loteria (ex.: Mega R$ 6). */
+  const defaultBudget = unitSimple
   const [budgetText, setBudgetText] = useState(formatMoneyInput(defaultBudget))
   const [focus, setFocus] = useState<PrizeFocus>(filters.prizeFocus ?? 'min')
   const [remindHour, setRemindHour] = useState(10)
@@ -50,16 +51,32 @@ export function AutoDailyPanel({
 
   const budget = parseMoneyBR(budgetText)
 
+  /** Arredonda para múltiplo do preço simples (≥ 1 jogo). */
+  function snapToUnit(value: number): number {
+    if (unitSimple <= 0) return 0
+    const games = Math.max(1, Math.round(value / unitSimple))
+    return Number((games * unitSimple).toFixed(2))
+  }
+
+  function setBudgetGames(games: number) {
+    const g = Math.max(1, Math.min(100, Math.floor(games)))
+    setBudgetText(formatMoneyInput(Number((g * unitSimple).toFixed(2))))
+  }
+
+  function stepBudget(deltaGames: number) {
+    const currentGames = unitSimple > 0 ? Math.max(1, Math.round(budget / unitSimple)) : 1
+    setBudgetGames(currentGames + deltaGames)
+  }
+
   useEffect(() => {
-    const base = Math.max(Math.ceil(unitSimple * 5), unitSimple)
-    setBudgetText(formatMoneyInput(base))
+    setBudgetText(formatMoneyInput(unitSimple))
     setFocus(filters.prizeFocus ?? 'min')
   }, [lotteryId, unitSimple, filters.prizeFocus])
 
   useEffect(() => {
     const saved = agenda.find((a) => a.lotteryId === lotteryId)
     if (saved) {
-      setBudgetText(formatMoneyInput(saved.budget))
+      setBudgetText(formatMoneyInput(snapToUnit(saved.budget)))
       setFocus(saved.focus)
       setRemindHour(saved.remindHour)
     }
@@ -147,14 +164,15 @@ export function AutoDailyPanel({
       <div className="boost-chips" style={{ marginBottom: 8 }}>
         {(
           [
-            ['min', 'Faixa mínima'],
-            ['balanced', 'Equilíbrio'],
-            ['jackpot', 'Jackpot'],
+            ['min', 'Faixa barata', 'Prioriza chance de ganhar alguma faixa (mais jogos simples)'],
+            ['balanced', 'Equilíbrio', 'Mistura chance de alguma premiação com cartela um pouco maior'],
+            ['jackpot', 'Prêmio máximo', 'Aceita cartela maior para mirar a faixa top (Sena / 15 pts / etc.)'],
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, label, title]) => (
           <button
             key={id}
             type="button"
+            title={title}
             className={`filter-chip ${focus === id ? 'is-on' : ''}`}
             onClick={() => setFocus(id)}
           >
@@ -162,10 +180,29 @@ export function AutoDailyPanel({
           </button>
         ))}
       </div>
+      <p className="auto-focus-hint">
+        {focus === 'min'
+          ? 'Foco: alguma premiação — mais jogos, cartela simples.'
+          : focus === 'jackpot'
+            ? 'Foco: prêmio máximo — pode subir dezenas (fica mais caro por jogo).'
+            : 'Foco: equilíbrio entre alguma premiação e a faixa alta.'}
+      </p>
 
       <label className="boost-budget-field">
-        <span>Quanto quer gastar</span>
-        <div className="boost-budget-input">
+        <span>
+          Quanto quer gastar
+          {maxGamesSimple > 0 ? ` · ${maxGamesSimple} jogo(s) simples` : ''}
+        </span>
+        <div className="boost-budget-input is-stepper">
+          <button
+            type="button"
+            className="budget-step-btn"
+            aria-label={`Diminuir ${formatBRL(unitSimple)}`}
+            disabled={budget <= unitSimple + 0.001}
+            onClick={() => stepBudget(-1)}
+          >
+            −
+          </button>
           <span className="boost-currency">R$</span>
           <input
             type="text"
@@ -174,17 +211,27 @@ export function AutoDailyPanel({
             autoComplete="off"
             value={budgetText}
             onChange={(e) => {
-              // Permite dígitos, ponto e vírgula
               const next = e.target.value.replace(/[^\d.,]/g, '')
               setBudgetText(next)
             }}
             onBlur={() => {
-              if (budget > 0) setBudgetText(formatMoneyInput(budget))
-              else setBudgetText('')
+              const snapped = snapToUnit(budget > 0 ? budget : unitSimple)
+              setBudgetText(formatMoneyInput(snapped))
             }}
             placeholder={formatMoneyInput(unitSimple) || '0,00'}
           />
+          <button
+            type="button"
+            className="budget-step-btn"
+            aria-label={`Aumentar ${formatBRL(unitSimple)}`}
+            onClick={() => stepBudget(1)}
+          >
+            +
+          </button>
         </div>
+        <small className="budget-step-hint">
+          Passo = {formatBRL(unitSimple)} (1 jogo {cfg.shortName}) · −/+ soma esse valor
+        </small>
       </label>
 
       <div className="budget-quick-row" aria-label="Atalhos de valor por faixa">
@@ -327,10 +374,14 @@ export function AutoDailyPanel({
       </button>
 
       <details className="agenda-box">
-        <summary className="agenda-summary">Agenda e lembrete</summary>
+        <summary className="agenda-summary">Lembrete do lote (opcional)</summary>
+        <p className="auto-focus-hint">
+          Guarda valor + foco desta loteria e avisa no horário (toast / notificação do
+          navegador). Não compra bilhete nem gera sozinho.
+        </p>
         <div className="agenda-row">
           <label>
-            Lembrete
+            Avisar às
             <select
               value={remindHour}
               onChange={(e) => setRemindHour(Number(e.target.value))}
@@ -343,7 +394,7 @@ export function AutoDailyPanel({
             </select>
           </label>
           <button type="button" className="btn btn-secondary btn-sm" onClick={saveToAgenda}>
-            Salvar na agenda
+            Salvar lembrete
           </button>
           {item && (
             <button type="button" className="btn btn-danger btn-sm" onClick={clearAgenda}>
@@ -353,11 +404,11 @@ export function AutoDailyPanel({
         </div>
         {item?.enabled && (
           <p className={`agenda-status ${dueSoon ? 'is-due' : ''}`}>
-            Agenda: {formatBRL(item.budget)} · {item.focus}
+            Lembrete: {formatBRL(item.budget)} · {item.focus}
             {item.targetContest != null ? ` · concurso ${item.targetContest}` : ''}
             {' · '}~{String(item.remindHour).padStart(2, '0')}:00
             {item.note ? ` · ${item.note}` : ''}
-            {dueSoon ? ' · gerar agora' : ''}
+            {dueSoon ? ' · horário/concurso chegou' : ''}
           </p>
         )}
         {agenda.filter((a) => a.enabled && a.lotteryId !== lotteryId).length > 0 && (

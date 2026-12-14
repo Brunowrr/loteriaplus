@@ -1,163 +1,249 @@
 import { LOTTERIES } from '../data/lotteries'
 import type { ContestResult, GeneratedGame, LotteryId } from '../types/lottery'
+import {
+  evaluatePrize,
+  isOfficialPrize,
+  matchesCloverBand,
+  minPrizeHits,
+  tierLabel,
+} from './prizeRules'
 
-export function minPrizeHits(lotteryId: LotteryId): number {
-  const cfg = LOTTERIES[lotteryId]
-  const positive = cfg.prizeTiers.map((t) => t.hits).filter((h) => h > 0)
-  if (lotteryId === 'lotomania') return 0 // 0 também premia; mínimo “útil” tratado à parte
-  return positive.length ? Math.min(...positive) : 0
+export { isOfficialPrize, minPrizeHits, tierLabel }
+
+/** Faixa parseada de uma descrição oficial / espelho — sem substring frágil. */
+export type ParsedRateioFaixa = {
+  hits?: number
+  clovers?: number
+  cloverMin?: number
+  cloverMax?: number
+  named?: 'sena' | 'quina' | 'quadra' | 'terno' | 'time' | 'mes'
 }
 
-export function isOfficialPrize(lotteryId: LotteryId, hits: number, cloverHits = 0): boolean {
-  const cfg = LOTTERIES[lotteryId]
-  if (lotteryId === 'lotomania') {
-    return cfg.prizeTiers.some((t) => t.hits === hits)
+const NAMED_HITS: Record<NonNullable<ParsedRateioFaixa['named']>, number | undefined> = {
+  sena: 6,
+  quina: 5,
+  quadra: 4,
+  terno: 3,
+  time: undefined,
+  mes: undefined,
+}
+
+/**
+ * Extrai hits/trevos de `descricaoFaixa` de forma estruturada.
+ * Evita `includes("1")` casar com "15 acertos", "11", etc.
+ */
+export function parseRateioFaixa(descricao: string): ParsedRateioFaixa | null {
+  const raw = descricao.trim()
+  if (!raw) return null
+  const d = raw.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+
+  // +Mil / espelhos: "6 + 2", "6+2 trevos", "5 acertos + 1 trevo"
+  const plus = d.match(/(\d+)\s*\+\s*(\d+)/)
+  if (plus) {
+    return {
+      hits: Number(plus[1]),
+      clovers: Number(plus[2]),
+      cloverMin: Number(plus[2]),
+      cloverMax: Number(plus[2]),
+    }
   }
+
+  const acertos = d.match(/(?:^|[^\d])(\d{1,2})\s*acert/)
+  if (acertos) {
+    return { hits: Number(acertos[1]) }
+  }
+
+  // "faixa 1" sozinho não dá hits — deixa para índice
+  if (/\btime\b/.test(d) || /coracao/.test(d)) return { named: 'time' }
+  if (/\bmes\b/.test(d) && /sorte/.test(d)) return { named: 'mes' }
+
+  if (/\bsena\b/.test(d)) return { named: 'sena', hits: 6 }
+  if (/\bquina\b/.test(d)) return { named: 'quina', hits: 5 }
+  if (/\bquadra\b/.test(d)) return { named: 'quadra', hits: 4 }
+  if (/\bterno\b/.test(d)) return { named: 'terno', hits: 3 }
+
+  return null
+}
+
+function rateioMatchesEval(
+  parsed: ParsedRateioFaixa,
+  lotteryId: LotteryId,
+  hits: number,
+  cloverHits: number,
+  extras?: { teamHit?: boolean; monthHit?: boolean },
+): boolean {
+  if (parsed.named === 'time') return lotteryId === 'timemania' && !!extras?.teamHit
+  if (parsed.named === 'mes') return lotteryId === 'diadesorte' && !!extras?.monthHit
+
   if (lotteryId === 'maismilionaria') {
-    // Faixas oficiais simplificadas: 6+2, 6+1/0, 5+2/1/0, 4+2/1, 3+2
-    if (hits >= 6 && cloverHits >= 0) return true
-    if (hits === 5) return true
-    if (hits === 4 && cloverHits >= 1) return true
-    if (hits === 3 && cloverHits >= 2) return true
+    if (parsed.hits != null && parsed.hits !== hits) return false
+    if (parsed.clovers != null) return parsed.clovers === cloverHits
+    if (parsed.cloverMin != null || parsed.cloverMax != null) {
+      return matchesCloverBand(cloverHits, parsed.cloverMin, parsed.cloverMax)
+    }
     return false
   }
-  const min = minPrizeHits(lotteryId)
-  return hits >= min
-}
 
-function tierLabel(lotteryId: LotteryId, hits: number): string | undefined {
-  const cfg = LOTTERIES[lotteryId]
-  if (lotteryId === 'lotomania') {
-    return cfg.prizeTiers.find((t) => t.hits === hits)?.label
+  if (parsed.hits != null) return parsed.hits === hits
+
+  if (parsed.named) {
+    const namedHits = NAMED_HITS[parsed.named]
+    return namedHits != null && namedHits === hits
   }
-  return [...cfg.prizeTiers]
-    .sort((a, b) => b.hits - a.hits)
-    .find((t) => hits >= t.hits && t.hits > 0)?.label
+  return false
 }
 
-function rateioValue(contest: ContestResult, hits: number, label?: string): number | undefined {
-  const hitStr = String(hits)
-  const byHits = contest.listaRateioPremio.find((r) =>
-    r.descricaoFaixa?.toLowerCase().includes(hitStr),
-  )
-  if (byHits && byHits.valorPremio > 0) return byHits.valorPremio
-  if (label) {
-    const low = label.toLowerCase()
-    const byLabel = contest.listaRateioPremio.find((r) =>
-      r.descricaoFaixa?.toLowerCase().includes(low.split(' ')[0] ?? ''),
+export type RateioLookup = {
+  value?: number
+  matched: boolean
+  reason?: string
+}
+
+/**
+ * Resolve valor oficial da faixa a partir de `listaRateioPremio`.
+ * Comparação estruturada — nunca inventa valor; se ambíguo/ausente, `matched: false`.
+ */
+export function resolveRateioValue(
+  contest: ContestResult,
+  lotteryId: LotteryId,
+  hits: number,
+  opts?: {
+    cloverHits?: number
+    prizeLabel?: string
+    teamHit?: boolean
+    monthHit?: boolean
+  },
+): RateioLookup {
+  const list = contest.listaRateioPremio ?? []
+  if (!list.length) {
+    return { matched: false, reason: 'sem listaRateioPremio no concurso' }
+  }
+
+  const cloverHits = opts?.cloverHits ?? 0
+  const extras = { teamHit: opts?.teamHit, monthHit: opts?.monthHit }
+
+  const structural: { index: number; valor: number }[] = []
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i]
+    const parsed = parseRateioFaixa(row.descricaoFaixa ?? '')
+    if (!parsed) continue
+    if (rateioMatchesEval(parsed, lotteryId, hits, cloverHits, extras)) {
+      structural.push({ index: i, valor: Number(row.valorPremio) || 0 })
+    }
+  }
+
+  if (structural.length === 1) {
+    const v = structural[0].valor
+    if (v > 0) return { matched: true, value: v }
+    return { matched: false, reason: 'faixa encontrada sem valorPremio (>0)' }
+  }
+  if (structural.length > 1) {
+    return { matched: false, reason: 'múltiplas faixas estruturais — não atribuído' }
+  }
+
+  // Fallback: ordem das faixas oficiais do config (faixa 1 = topo)
+  const tiers = LOTTERIES[lotteryId].prizeTiers
+  if (lotteryId === 'maismilionaria') {
+    const tierIdx = tiers.findIndex(
+      (t) => t.hits === hits && matchesCloverBand(cloverHits, t.cloverMin, t.cloverMax),
     )
-    if (byLabel && byLabel.valorPremio > 0) return byLabel.valorPremio
-  }
-  return undefined
-}
-
-export function checkGame(game: GeneratedGame, contest: ContestResult): GeneratedGame {
-  let hits = 0
-  let hitNumbers: number[] = []
-  let cloverHits = 0
-  let drawDetail: string | undefined
-  let prizeLabel = 'Sem prêmio'
-  let prized = false
-
-  if (game.lotteryId === 'supersete') {
-    const drawnCols = contest.dezenas
-    hitNumbers = game.numbers.filter((n, i) => drawnCols[i] === n)
-    hits = hitNumbers.length
-    prized = isOfficialPrize('supersete', hits)
-    prizeLabel = prized ? (tierLabel('supersete', hits) ?? `${hits} acertos`) : `Sem prêmio · ${hits}/3`
-    drawDetail = `Colunas: ${hits} dígito(s) na posição`
-  } else if (game.lotteryId === 'duplasena') {
-    const h1 = game.numbers.filter((n) => contest.dezenas.includes(n))
-    const h2 = contest.dezenas2
-      ? game.numbers.filter((n) => contest.dezenas2!.includes(n))
-      : []
-    const best = h1.length >= h2.length ? { hits: h1.length, nums: h1, which: '1º' } : { hits: h2.length, nums: h2, which: '2º' }
-    hits = best.hits
-    hitNumbers = best.nums
-    prized = isOfficialPrize('duplasena', hits)
-    prizeLabel = prized
-      ? `${tierLabel('duplasena', hits) ?? `${hits} acertos`} (${best.which} sorteio)`
-      : `Sem prêmio · ${hits}/4 · melhor no ${best.which}`
-    const fmt = (arr: number[]) =>
-      arr.length ? arr.map((n) => String(n).padStart(2, '0')).join('-') : '—'
-    drawDetail = `1º sorteio: ${h1.length} acerto(s) [${fmt(h1)}] · 2º sorteio: ${h2.length} acerto(s) [${fmt(h2)}] · melhor: ${best.which}`
-  } else if (game.lotteryId === 'maismilionaria') {
-    hitNumbers = game.numbers.filter((n) => contest.dezenas.includes(n))
-    hits = hitNumbers.length
-    const myClovers = game.extra?.clovers ?? []
-    const drawnClovers = contest.trevos ?? []
-    cloverHits = myClovers.filter((t) => drawnClovers.includes(t)).length
-    prized = isOfficialPrize('maismilionaria', hits, cloverHits)
-    if (prized) {
-      if (hits === 6 && cloverHits === 2) prizeLabel = '6 + 2 trevos'
-      else if (hits === 6) prizeLabel = `6 acertos + ${cloverHits} trevo(s)`
-      else if (hits === 5) prizeLabel = `5 acertos + ${cloverHits} trevo(s)`
-      else if (hits === 4) prizeLabel = `4 + ${cloverHits} trevo(s)`
-      else prizeLabel = `3 + 2 trevos`
-    } else {
-      prizeLabel = `Sem prêmio · ${hits} dez. + ${cloverHits} trevo(s)`
+    if (tierIdx >= 0 && tierIdx < list.length) {
+      const v = Number(list[tierIdx].valorPremio) || 0
+      if (v > 0) return { matched: true, value: v }
+      return { matched: false, reason: 'faixa por índice sem valorPremio' }
     }
-    drawDetail = `Trevos: ${cloverHits}/2`
-  } else {
-    hitNumbers = game.numbers.filter((n) => contest.dezenas.includes(n))
-    hits = hitNumbers.length
-    prized = isOfficialPrize(game.lotteryId, hits)
-    if (prized) {
-      prizeLabel = tierLabel(game.lotteryId, hits) ?? `${hits} acertos`
-    } else {
-      const min = minPrizeHits(game.lotteryId)
-      prizeLabel =
-        game.lotteryId === 'lotomania'
-          ? `Sem prêmio · ${hits} acertos`
-          : `Sem prêmio · ${hits}/${min}`
-    }
-  }
-
-  // Extras Timemania / Dia de Sorte
-  if (game.lotteryId === 'timemania' && game.extra?.team && contest.timeCoracao) {
-    if (game.extra.team.toLowerCase() === contest.timeCoracao.toLowerCase()) {
-      prizeLabel += ' + Time'
-      if (!prized && hits < minPrizeHits('timemania')) {
-        // time sozinho não conta como faixa de dezenas, mas anota
-        drawDetail = 'Time do coração conferiu'
+  } else if (
+    lotteryId !== 'timemania' &&
+    lotteryId !== 'diadesorte' &&
+    !(opts?.teamHit || opts?.monthHit)
+  ) {
+    // Mesma ordem de prizeTiers (maior hits primeiro no config)
+    const tierIdx = tiers.findIndex((t) => {
+      if (lotteryId === 'lotomania') return t.hits === hits
+      return t.hits === hits && t.hits > 0
+    })
+    if (tierIdx >= 0 && tierIdx < list.length) {
+      // Só usa índice se a descrição da linha não contradisser (quando parseável)
+      const row = list[tierIdx]
+      const parsed = parseRateioFaixa(row.descricaoFaixa ?? '')
+      if (!parsed || rateioMatchesEval(parsed, lotteryId, hits, cloverHits, extras)) {
+        const v = Number(row.valorPremio) || 0
+        if (v > 0) return { matched: true, value: v }
       }
     }
   }
-  if (game.lotteryId === 'diadesorte' && game.extra?.month && contest.mesSorte) {
-    if (game.extra.month.toLowerCase() === contest.mesSorte.toLowerCase()) {
-      prizeLabel += ' + Mês'
+
+  return {
+    matched: false,
+    reason: 'faixa não identificada nos dados oficiais — valor não atribuído',
+  }
+}
+
+/** @deprecated use resolveRateioValue — mantido para compat mínima */
+function rateioValue(
+  contest: ContestResult,
+  lotteryId: LotteryId,
+  hits: number,
+  label?: string,
+  cloverHits = 0,
+): number | undefined {
+  return resolveRateioValue(contest, lotteryId, hits, {
+    cloverHits,
+    prizeLabel: label,
+  }).value
+}
+
+export function checkGame(game: GeneratedGame, contest: ContestResult): GeneratedGame {
+  const ev = evaluatePrize(game, contest)
+
+  // Dupla incompleta: não inventa conferência do 2º sorteio
+  if (game.lotteryId === 'duplasena' && !contest.dezenas2?.length) {
+    return {
+      ...game,
+      checked: true,
+      hits: ev.hits,
+      hitNumbers: ev.hitNumbers,
+      prizeLabel: 'Conferência incompleta — 2º sorteio ausente',
+      matchedContest: contest.concurso,
+      prized: false,
+      missedBy: ev.missedBy,
+      drawDetail: ev.drawDetail,
+      prizeAmount: undefined,
     }
   }
 
-  const money = prized ? rateioValue(contest, hits, prizeLabel) : undefined
-  const prizeAmount = money != null && money > 0 ? money : prized ? 0 : undefined
+  const lookup = ev.prized
+    ? resolveRateioValue(contest, game.lotteryId, ev.hits, {
+        cloverHits: ev.cloverHits,
+        prizeLabel: ev.prizeLabel,
+        teamHit: ev.teamHit,
+        monthHit: ev.monthHit,
+      })
+    : { matched: false as const }
+
+  const money = lookup.matched ? lookup.value : undefined
+  const prizeAmount = money != null && money > 0 ? money : ev.prized ? 0 : undefined
+  let prizeLabel = ev.prizeLabel
   if (money != null && money > 0) {
     prizeLabel = `${prizeLabel} · ${money.toLocaleString('pt-BR', {
       style: 'currency',
       currency: 'BRL',
     })}`
+  } else if (ev.prized && !lookup.matched) {
+    // Premiado pela regra, sem valor oficial confiável
+    prizeLabel = `${prizeLabel} · valor não informado na fonte`
   }
-
-  const min = minPrizeHits(game.lotteryId)
-  const missedBy =
-    prized || game.lotteryId === 'lotomania'
-      ? undefined
-      : game.lotteryId === 'maismilionaria'
-        ? hits >= 4
-          ? undefined
-          : Math.max(0, 4 - hits)
-        : Math.max(0, min - hits)
 
   return {
     ...game,
     checked: true,
-    hits,
-    hitNumbers,
+    hits: ev.hits,
+    hitNumbers: ev.hitNumbers,
     prizeLabel,
     matchedContest: contest.concurso,
-    prized,
-    missedBy,
-    drawDetail,
+    prized: ev.prized,
+    missedBy: ev.missedBy,
+    drawDetail: ev.drawDetail,
     prizeAmount,
   }
 }
@@ -186,3 +272,7 @@ export function compareGroupToResult(games: GeneratedGame[]): {
         : `Melhor ${bestHits} pts · sem faixa premiada`
   return { bestHits, prizedCount, missedBy, minNeeded, summary }
 }
+
+export type { LotteryId }
+
+export { rateioValue }

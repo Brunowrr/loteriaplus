@@ -70,7 +70,9 @@ export function ToolsHub({ active, onPick, onBack, children }: Props) {
     <div className="tools-hub">
       <header className="tools-hub-intro">
         <h2>Ferramentas</h2>
-        <p>Escolha uma. Aqui fica análise e teste — gerar jogos é na aba Gerar.</p>
+        <p>
+          Análise e teste num só lugar (desktop e mobile). Gerar jogos continua na aba Gerar.
+        </p>
       </header>
       <div className="tools-hub-grid">
         {TOOLS.map((t) => (
