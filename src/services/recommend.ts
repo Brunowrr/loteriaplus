@@ -22,7 +22,11 @@ export type RecommendForecast = {
   strategies: StrategyId[]
   evenOdd: GameFilters['evenOdd']
   hotBias: number
+  consistency: number
+  consistencyLabel: string
+  /** @deprecated use consistency */
   veracity: number
+  /** @deprecated use consistencyLabel */
   veracityLabel: string
   reasons: string[]
   summary: string
@@ -217,9 +221,15 @@ export function buildLotteryRecommend(
   const likelyNumbers = scored.slice(0, profile.poolSize).map((x) => x.n)
 
   const sampleFactor = Math.min(1, window / profile.window)
-  const veracity = Math.round((0.55 * sampleFactor + 0.45 * Math.min(1, frequencies.length / 20)) * 100)
-  const veracityLabel =
-    veracity >= 70 ? 'Perfil recente consistente' : veracity >= 45 ? 'Amostra média' : 'Poucos dados'
+  const consistency = Math.round(
+    (0.55 * sampleFactor + 0.45 * Math.min(1, frequencies.length / 20)) * 100,
+  )
+  const consistencyLabel =
+    consistency >= 70
+      ? 'Perfil recente consistente'
+      : consistency >= 45
+        ? 'Amostra média'
+        : 'Poucos dados'
 
   return {
     lotteryId,
@@ -232,8 +242,10 @@ export function buildLotteryRecommend(
     strategies: finalStrategies,
     evenOdd,
     hotBias: profile.hotBiasBase,
-    veracity,
-    veracityLabel,
+    consistency,
+    consistencyLabel,
+    veracity: consistency,
+    veracityLabel: consistencyLabel,
     reasons,
     summary: `${cfg.shortName} · ${window} concursos · ${likelyNumbers.length} possíveis · ${evenOdd}`,
     disclaimer:

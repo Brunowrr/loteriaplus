@@ -2,6 +2,7 @@ import { LOTTERIES } from '../data/lotteries'
 import type { ContestResult, FrequencyStat, GameFilters, GeneratedGame, LotteryId } from '../types/lottery'
 import { calcFrequencies } from './api'
 import { generateGames } from './generator'
+import { minPrizeHits, scoreNumbersAgainstContest } from './prizeRules'
 
 export type BacktestHit = {
   concurso: number
@@ -24,56 +25,35 @@ export type BacktestResult = {
   mode: 'in-sample' | 'walk-forward'
 }
 
-function hitsAgainst(draw: number[], game: number[]): number {
-  const set = new Set(draw)
-  return game.filter((n) => set.has(n)).length
-}
-
-function prizeForHits(lotteryId: LotteryId, hits: number): string | undefined {
-  const cfg = LOTTERIES[lotteryId]
-  if (lotteryId === 'lotomania') {
-    const tier = cfg.prizeTiers.find((t) => t.hits === hits)
-    return tier?.label
-  }
-  const tier = [...cfg.prizeTiers].sort((a, b) => b.hits - a.hits).find((t) => hits >= t.hits)
-  return tier?.label
-}
-
-function isPrized(lotteryId: LotteryId, hits: number): boolean {
-  const cfg = LOTTERIES[lotteryId]
-  if (lotteryId === 'lotomania') {
-    return cfg.prizeTiers.some((t) => t.hits === hits)
-  }
-  const minHits = Math.min(...cfg.prizeTiers.map((t) => t.hits))
-  return hits >= minHits
-}
-
+/**
+ * Avalia o lote no concurso com a mesma regra do checker (prizeRules).
+ */
 function scoreBatch(
   lotteryId: LotteryId,
-  games: { numbers: number[] }[],
+  games: { numbers: number[]; extra?: GeneratedGame['extra'] }[],
   contest: ContestResult,
 ): BacktestHit {
-  const draw = contest.dezenas ?? []
   let bestHits = 0
+  let prized = false
+  let prizeLabel: string | undefined
+
   for (const g of games) {
-    const h =
-      lotteryId === 'supersete'
-        ? g.numbers.reduce((acc, n, i) => acc + (draw[i] === n ? 1 : 0), 0)
-        : lotteryId === 'duplasena'
-          ? Math.max(
-              hitsAgainst(contest.dezenas, g.numbers),
-              contest.dezenas2 ? hitsAgainst(contest.dezenas2, g.numbers) : 0,
-            )
-          : hitsAgainst(draw, g.numbers)
-    if (h > bestHits) bestHits = h
+    const scored = scoreNumbersAgainstContest(lotteryId, g.numbers, contest, g.extra)
+    if (scored.bestHits > bestHits) bestHits = scored.bestHits
+    if (scored.prized) {
+      prized = true
+      if (!prizeLabel || (scored.prizeLabel && scored.bestHits >= bestHits)) {
+        prizeLabel = scored.prizeLabel
+      }
+    }
   }
-  const prized = isPrized(lotteryId, bestHits)
+
   return {
     concurso: contest.concurso,
     data: contest.data,
     bestHits,
     prized,
-    prizeLabel: prizeForHits(lotteryId, bestHits),
+    prizeLabel,
   }
 }
 
@@ -89,8 +69,7 @@ export function backtestGames(
   if (!active.length || !history.length) return null
 
   const cfg = LOTTERIES[lotteryId]
-  const minHitsNeeded =
-    lotteryId === 'lotomania' ? 0 : Math.min(...cfg.prizeTiers.map((t) => t.hits))
+  const minHitsNeeded = minPrizeHits(lotteryId)
   const minLabel = [...cfg.prizeTiers].sort((a, b) => a.hits - b.hits)[0]?.label ?? 'mínima'
 
   const hits = history
@@ -146,7 +125,6 @@ export function walkForwardBacktest(
       ...filters,
       gamesCount,
       selected: [],
-      // evita depender do pool manual no walk-forward
     }
 
     try {
@@ -163,8 +141,7 @@ export function walkForwardBacktest(
   const contests = hits.length
   const rate = prizedContests / contests
   const avgBestHits = hits.reduce((a, h) => a + h.bestHits, 0) / contests
-  const minHitsNeeded =
-    lotteryId === 'lotomania' ? 0 : Math.min(...cfg.prizeTiers.map((t) => t.hits))
+  const minHitsNeeded = minPrizeHits(lotteryId)
   const minLabel = [...cfg.prizeTiers].sort((a, b) => a.hits - b.hits)[0]?.label ?? 'mínima'
 
   return {

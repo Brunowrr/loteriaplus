@@ -29,6 +29,8 @@ type Props = {
   onApplyFilters: (next: GameFilters, summary: string) => void
   onGenerate: (games: number[][], tag: string) => void
   onPatchPool?: (selected: number[]) => void
+  /** Abre o simulador completo (modal único) */
+  onOpenSimulator?: () => void
 }
 
 /**
@@ -43,12 +45,13 @@ export function StatsProjectionPanel({
   onApplyFilters,
   onGenerate,
   onPatchPool,
+  onOpenSimulator,
 }: Props) {
   const cfg = LOTTERIES[lotteryId]
   const defaultWin = sieveWindow(lotteryId)
   const [windowSize, setWindowSize] = useState(defaultWin)
   const [gamesCount, setGamesCount] = useState(Math.max(3, filters.gamesCount || 5))
-  const [simN, setSimN] = useState(30)
+  const simN = 30
 
   const pool = useMemo(() => {
     const set = new Set([...filters.fixed, ...filters.selected])
@@ -166,8 +169,8 @@ export function StatsProjectionPanel({
         <span className="odds-badge">{cfg.shortName}</span>
       </div>
       <p className="boost-honest">
-        Quatro passos honestos: ranquear · sugerir filtros · montar lote · simular no passado.
-        <strong> Mais possível relativo</strong> — não é certeza do próximo concurso.
+        Três passos: ranquear · sugerir filtros · montar lote. Simulação completa fica no
+        <strong> Simulador</strong> (Ferramentas). Mais possível relativo — não é certeza.
       </p>
 
       {/* 1 Ranking */}
@@ -272,54 +275,22 @@ export function StatsProjectionPanel({
         </button>
       </section>
 
-      {/* 4 Simulate */}
+      {/* 4 → Simulador único */}
       <section className="stats-block">
-        <h4>4. Simular nos concursos passados</h4>
-        <label className="boost-budget-field">
-          <span>Olhar últimos</span>
-          <select value={simN} onChange={(e) => setSimN(Number(e.target.value))}>
-            {[15, 20, 30, 40].map((n) => (
-              <option key={n} value={n}>
-                {n} concursos
-              </option>
-            ))}
-          </select>
-        </label>
-        {!pendingGames.filter((g) => g.lotteryId === lotteryId).length ? (
-          <p className="stats-hint">Gere o lote no passo 3 para ver o % de faixa mínima no passado.</p>
-        ) : sim && simExtra ? (
-          <>
-            <div className="sim-score-main">
-              <strong>{(sim.rate * 100).toFixed(1)}%</strong>
-              <span>
-                {sim.prizedContests}/{sim.contests} com {sim.minLabel} · média{' '}
-                {sim.avgBestHits.toFixed(1)} pts
-              </span>
-            </div>
-            <div className="budget-live-grid">
-              <div>
-                <span>Quase-prêmio</span>
-                <em>{simExtra.near}</em>
-              </div>
-              <div>
-                <span>Zero acerto</span>
-                <em>{simExtra.zeros}</em>
-              </div>
-              <div>
-                <span>Melhor no período</span>
-                <em>
-                  {simExtra.best} pts
-                  {simExtra.bestContest ? ` (#${simExtra.bestContest.concurso})` : ''}
-                </em>
-              </div>
-              <div>
-                <span>Jogos testados</span>
-                <em>{pendingGames.filter((g) => g.lotteryId === lotteryId).length}</em>
-              </div>
-            </div>
-          </>
+        <h4>4. Simular (caminho único)</h4>
+        {sim && simExtra ? (
+          <p className="stats-hint">
+            Prévia nos últimos {simN}:{' '}
+            <strong>{(sim.rate * 100).toFixed(1)}%</strong> com {sim.minLabel} (
+            {sim.prizedContests}/{sim.contests}). Detalhe e walk-forward no Simulador.
+          </p>
         ) : (
-          <p className="stats-hint">Sem dados suficientes para simular.</p>
+          <p className="stats-hint">Gere o lote no passo 3 e abra o Simulador para testar no histórico.</p>
+        )}
+        {onOpenSimulator && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSimulator}>
+            Abrir Simulador
+          </button>
         )}
       </section>
 

@@ -110,12 +110,14 @@ export function FiltersPanel({
       {forecast && forecast.lotteryId === config.id && (
         <div
           className="recommend-forecast"
-          data-level={forecast.veracity >= 70 ? 'hi' : forecast.veracity >= 45 ? 'mid' : 'lo'}
+          data-level={
+            forecast.consistency >= 70 ? 'hi' : forecast.consistency >= 45 ? 'mid' : 'lo'
+          }
         >
           <div className="recommend-forecast-head">
             <strong>Prioridade pelo histórico ({config.shortName})</strong>
             <span>
-              encaixe {forecast.veracity}% · {forecast.veracityLabel}
+              consistência {forecast.consistency}% · {forecast.consistencyLabel}
             </span>
           </div>
           <p className="recommend-forecast-sum">{forecast.summary}</p>
@@ -427,26 +429,9 @@ export function FiltersPanel({
         )}
 
         {f.columns && (
-          <div className="field full">
-            <label>Colunas Super Sete</label>
-            <div className="range-row" style={{ gridTemplateColumns: 'repeat(7, 1fr)' }}>
-              {Array.from({ length: 7 }).map((_, i) => (
-                <input
-                  key={i}
-                  type="number"
-                  min={-1}
-                  max={9}
-                  value={filters.columns?.[i] ?? -1}
-                  onChange={(e) => {
-                    const cols = [...(filters.columns ?? Array(7).fill(-1))]
-                    cols[i] = Number(e.target.value)
-                    onChange({ ...filters, columns: cols })
-                  }}
-                  title={`Coluna ${i + 1}`}
-                />
-              ))}
-            </div>
-          </div>
+          <p className="muted filters-supersete-hint">
+            Super Sete: use o volante de colunas acima (até 3 dígitos por coluna).
+          </p>
         )}
       </div>
       )}

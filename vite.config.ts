@@ -1,8 +1,9 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // base './' funciona no dev e no GitHub Pages (projeto ou user site) sem path fixo.
-// Quando for publicar: npm run build → pasta dist/ no branch gh-pages.
+// Build: npm run build → dist/ copiado para docs/ (Pages: branch main, pasta /docs).
 export default defineConfig({
   base: './',
   plugins: [react()],
@@ -16,5 +17,9 @@ export default defineConfig({
         secure: false,
       },
     },
+  },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
   },
 })

@@ -1,6 +1,8 @@
-# Deploy GitHub Pages (quando for publicar)
+# Deploy GitHub Pages (Loterias Plus 2.0)
 
-O app já está preparado com `base: './'` (caminhos relativos `./assets/...`), login por hash e fallback de API pública (Heroku) — o proxy Vite `/api-caixa` **não existe** no Pages.
+O app já está preparado com `base: './'` (caminhos relativos `./assets/...`), login por hash e fallback de API pública — o proxy Vite `/api-caixa` **não existe** no Pages.
+
+**Não publique sem autorização explícita do mantenedor.**
 
 ## Tela branca?
 

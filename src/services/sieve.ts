@@ -43,8 +43,12 @@ export type SieveReport = {
   poolHitRate: number
   /** Quantos concursos da janela tiveram ≥1 dezena na pool */
   contestsTouchingPool: number
-  /** Score 0–100 de “veracidade descritiva” (amostra + encaixe da pool), não previsão */
+  /** Score 0–100 de consistência descritiva (amostra + encaixe da pool), não previsão */
+  consistency: number
+  consistencyLabel: string
+  /** @deprecated use consistency */
   veracity: number
+  /** @deprecated use consistencyLabel */
   veracityLabel: string
   disclaimer: string
   summary: string
@@ -122,14 +126,18 @@ export function buildSieveReport(
   candidates.sort((a, b) => b.hitsInWindow - a.hitsInWindow || a.number - b.number)
 
   const poolHitRate = drawnTotal > 0 ? drawnInPool / drawnTotal : 0
-  // Veracidade: amostra + quanto a pool “vê” o histórico recente (descritivo)
+  // Consistência descritiva: amostra + quanto a pool “vê” o histórico recente
   const sampleFactor = Math.min(1, sorted.length / window)
   const sizeFactor = Math.min(1, pool.length / Math.max(pick * 1.5, pick + 3))
-  const veracity = Math.round(
+  const consistency = Math.round(
     (0.35 * sampleFactor + 0.4 * poolHitRate + 0.25 * sizeFactor) * 100,
   )
-  const veracityLabel =
-    veracity >= 70 ? 'Alta consistência descritiva' : veracity >= 45 ? 'Média' : 'Baixa — pool ou janela fraca'
+  const consistencyLabel =
+    consistency >= 70
+      ? 'Alta consistência descritiva'
+      : consistency >= 45
+        ? 'Média'
+        : 'Baixa — pool ou janela fraca'
 
   return {
     lotteryId,
@@ -139,8 +147,10 @@ export function buildSieveReport(
     candidates,
     poolHitRate,
     contestsTouchingPool: contestsTouching,
-    veracity,
-    veracityLabel,
+    consistency,
+    consistencyLabel,
+    veracity: consistency,
+    veracityLabel: consistencyLabel,
     disclaimer:
       'Com base no histórico recente, estas são as dezenas da sua lista que mais apareceram. Isso ajuda a priorizar — não garante o próximo concurso.',
     summary: `${pool.length} bolas · ${sorted.length} concursos · ${Math.round(poolHitRate * 100)}% das dezenas sorteadas caíram na pool`,

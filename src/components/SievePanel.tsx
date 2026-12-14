@@ -86,12 +86,17 @@ export function SievePanel({ lotteryId, filters, history, onGenerate }: Props) {
 
           {report && (
             <>
-              <div className="sieve-veracity" data-level={report.veracity >= 70 ? 'hi' : report.veracity >= 45 ? 'mid' : 'lo'}>
+              <div
+                className="sieve-veracity"
+                data-level={
+                  report.consistency >= 70 ? 'hi' : report.consistency >= 45 ? 'mid' : 'lo'
+                }
+              >
                 <div className="sieve-veracity-main">
-                  <strong>{report.veracity}</strong>
-                  <span>veracidade descritiva</span>
+                  <strong>{report.consistency}</strong>
+                  <span>consistência descritiva</span>
                 </div>
-                <p>{report.veracityLabel}</p>
+                <p>{report.consistencyLabel}</p>
                 <ul>
                   <li>Pool: {report.pool.length} bolas (sua seleção)</li>
                   <li>Janela: {report.window} concursos</li>
