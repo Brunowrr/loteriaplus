@@ -81,29 +81,49 @@
   box-sizing: border-box;
 }
 
-html,
-body,
-#root {
-  min-height: 100%;
-}
-
+/*
+  Scroll do documento: só o html é o scrollport.
+  Nunca colocar overflow-x em body/#root — com overflow-x ≠ visible
+  o overflow-y vira auto e o wheel/touch fica preso num container
+  que não rola (altura acompanha o conteúdo).
+*/
 html {
+  min-height: 100%;
+  height: auto;
+  overflow-x: clip;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   touch-action: manipulation;
-  -ms-touch-action: manipulation;
 }
 
 body {
   margin: 0;
+  min-height: 100%;
+  max-width: 100%;
+  overflow: visible;
+  position: relative;
   font-family: var(--font);
   color: var(--text);
   touch-action: manipulation;
-  overscroll-behavior-y: none;
+  overscroll-behavior-y: auto;
   background:
     radial-gradient(1100px 520px at 8% -8%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 55%),
     radial-gradient(800px 420px at 92% 4%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 52%),
     linear-gradient(180deg, var(--bg) 0%, var(--bg-grad-mid) 48%, var(--bg-grad-end) 100%);
-  background-attachment: fixed;
+  /* fixed no mobile quebra o scroll por gesto em Safari/Chrome Android */
+  background-attachment: scroll;
   transition: background 0.3s ease, color 0.2s ease;
+}
+
+#root {
+  min-height: 100%;
+  overflow: visible;
+}
+
+@media (min-width: 721px) {
+  body {
+    background-attachment: fixed;
+  }
 }
 
 button,
@@ -642,6 +662,7 @@ a {
 }
 
 .lottery-rail {
+  touch-action: pan-x pan-y;
   display: flex;
   flex-wrap: nowrap;
   align-items: stretch;
@@ -5796,6 +5817,11 @@ a {
   .app-shell {
     width: 100%;
     padding: 10px 12px calc(88px + env(safe-area-inset-bottom, 0px));
+    min-height: auto;
+  }
+
+  .mobile-bottom-nav {
+    touch-action: manipulation;
   }
 
   .topbar {
@@ -6241,14 +6267,10 @@ a {
 }
 
 /* —— FASE 7: responsividade e temas —— */
-html,
-body {
-  overflow-x: hidden;
-  max-width: 100vw;
-}
-
 .app-shell {
   max-width: 100%;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .saved-games-table,
