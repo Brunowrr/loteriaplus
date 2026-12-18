@@ -24,7 +24,7 @@ import { PrizeBoostPanel } from './components/PrizeBoostPanel'
 import { PrizeInfo } from './components/PrizeInfo'
 import { SavedGames } from './components/SavedGames'
 import { DashboardPanel } from './components/DashboardPanel'
-import { defaultFilters, LOTTERIES, lotteryThemeStyle } from './data/lotteries'
+import { defaultFilters, LOTTERIES, lotteryThemeStyle, MONTHS, TEAMS } from './data/lotteries'
 import {
   applyUiTheme,
   loadUiTheme,
@@ -1437,8 +1437,10 @@ export default function App() {
                         className="btn btn-secondary"
                         onClick={() => {
                           const extra: GeneratedGame['extra'] = {}
-                          if (lotteryId === 'timemania' && filters.team) extra.team = filters.team
-                          if (lotteryId === 'diadesorte' && filters.month) extra.month = filters.month
+                          if (lotteryId === 'timemania') extra.team = filters.team ?? TEAMS[0]
+                          if (lotteryId === 'diadesorte') {
+                            extra.month = filters.month ?? MONTHS[new Date().getMonth()]
+                          }
                           if (lotteryId === 'maismilionaria' && filters.clovers?.length) {
                             extra.clovers = filters.clovers
                           }

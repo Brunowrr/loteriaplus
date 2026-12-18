@@ -405,8 +405,9 @@ export function defaultFilters(lotteryId: LotteryId): GameFilters {
     sumUserOverride: false,
     maxConsecutive: cfg.id === 'lotofacil' ? 4 : 3,
     hotBias: 0.45,
-    team: TEAMS[0],
-    month: MONTHS[new Date().getMonth()],
+    // Automático: o gerador varia time/mês entre os jogos do lote
+    team: undefined,
+    month: undefined,
     clovers: [],
     columns: Array(7).fill(-1),
     columnPicks: Array.from({ length: 7 }, () => []),

@@ -7,6 +7,7 @@ import type {
   LotteryId,
   StrategyId,
 } from '../types/lottery'
+import { buildDelayMap } from './drawStats'
 import { calcSumRangeFromHistory } from './sumHistory'
 import { sieveWindow } from './sieve'
 
@@ -76,9 +77,15 @@ function lotteryProfile(lotteryId: LotteryId) {
   }
 }
 
+function drawsOf(c: ContestResult, lotteryId: LotteryId): number[][] {
+  const out: number[][] = []
+  if (c.dezenas?.length) out.push(c.dezenas)
+  if (lotteryId === 'duplasena' && c.dezenas2?.length) out.push(c.dezenas2)
+  return out
+}
+
 function drawnOf(c: ContestResult, lotteryId: LotteryId): number[] {
-  if (lotteryId === 'duplasena') return [...(c.dezenas ?? []), ...(c.dezenas2 ?? [])]
-  return c.dezenas ?? []
+  return [...new Set(drawsOf(c, lotteryId).flat())]
 }
 
 /**
@@ -100,40 +107,47 @@ export function buildLotteryRecommend(
   let even = 0
   let odd = 0
   let sumTotal = 0
+  let drawCount = 0
   let echoTotal = 0
   let echoN = 0
   let consecHeavy = 0
 
   for (let i = 0; i < sorted.length; i++) {
-    const nums = drawnOf(sorted[i], lotteryId)
-    if (!nums.length) continue
-    sumTotal += nums.reduce((a, b) => a + b, 0)
-    for (const n of nums) {
-      if (n % 2 === 0) even++
-      else odd++
-    }
-    const sortedNums = [...nums].sort((a, b) => a - b)
-    let run = 1
-    let maxRun = 1
-    for (let j = 1; j < sortedNums.length; j++) {
-      if (sortedNums[j] === sortedNums[j - 1] + 1) {
-        run++
-        maxRun = Math.max(maxRun, run)
-      } else run = 1
-    }
-    if (maxRun >= 3) consecHeavy++
+    const curDraws = drawsOf(sorted[i], lotteryId)
+    const prevDraws = i < sorted.length - 1 ? drawsOf(sorted[i + 1], lotteryId) : []
 
-    if (i < sorted.length - 1) {
-      const prev = new Set(drawnOf(sorted[i + 1], lotteryId))
-      echoTotal += nums.filter((n) => prev.has(n)).length
-      echoN++
+    for (let k = 0; k < curDraws.length; k++) {
+      const nums = curDraws[k]
+      if (!nums.length) continue
+      drawCount++
+      sumTotal += nums.reduce((a, b) => a + b, 0)
+      for (const n of nums) {
+        if (n % 2 === 0) even++
+        else odd++
+      }
+      const sortedNums = [...nums].sort((a, b) => a - b)
+      let run = 1
+      let maxRun = 1
+      for (let j = 1; j < sortedNums.length; j++) {
+        if (sortedNums[j] === sortedNums[j - 1] + 1) {
+          run++
+          maxRun = Math.max(maxRun, run)
+        } else run = 1
+      }
+      if (maxRun >= 3) consecHeavy++
+
+      if (prevDraws.length) {
+        const prev = new Set(prevDraws[k] ?? prevDraws[0])
+        echoTotal += nums.filter((n) => prev.has(n)).length
+        echoN++
+      }
     }
   }
 
   const totalParity = Math.max(1, even + odd)
   const evenShare = even / totalParity
   const oddShare = odd / totalParity
-  const avgSum = sumTotal / window
+  const avgSum = drawCount ? sumTotal / drawCount : 0
   const avgEcho = echoN ? echoTotal / echoN : 0
 
   const strategies = new Set<StrategyId>(profile.baseStrategies)
@@ -164,17 +178,26 @@ export function buildLotteryRecommend(
     reasons.push(`Eco médio do concurso anterior: ${avgEcho.toFixed(1)} dezena(s)`)
   }
 
-  if (consecHeavy / window >= 0.35) {
+  if (drawCount > 0 && consecHeavy / drawCount >= 0.35) {
     strategies.add('sem_consecutivos')
     reasons.push('Muitos consecutivos no histórico — filtro anti-sequência')
   }
 
-  // Atrasadas vs quentes: se frias estão muito fora, prioriza atraso leve
-  const cold = [...frequencies].sort((a, b) => a.count - b.count).slice(0, 5)
-  const hot = [...frequencies].sort((a, b) => b.count - a.count).slice(0, 8)
-  if (cold[0] && hot[0] && hot[0].count > 0 && cold[0].count / hot[0].count < 0.35) {
-    strategies.add('priorizar_atrasadas')
-    reasons.push('Há dezenas bem atrasadas vs as quentes — mistura atraso no peso')
+  // Atraso real no histórico recente (concursos desde a última aparição)
+  if (sorted.length >= 4) {
+    const delayMap = buildDelayMap(lotteryId, sorted, cfg.min, cfg.max)
+    const maxDelay = Math.max(0, ...delayMap.values())
+    if (maxDelay >= Math.max(4, Math.ceil(sorted.length * 0.75))) {
+      strategies.add('priorizar_atrasadas')
+      reasons.push(`Há dezenas há ${maxDelay} concurso(s) sem sair — mistura atraso real no peso`)
+    }
+  } else {
+    const cold = [...frequencies].sort((a, b) => a.count - b.count).slice(0, 5)
+    const hot = [...frequencies].sort((a, b) => b.count - a.count).slice(0, 8)
+    if (cold[0] && hot[0] && hot[0].count > 0 && cold[0].count / hot[0].count < 0.35) {
+      strategies.add('priorizar_atrasadas')
+      reasons.push('Há dezenas bem atrasadas vs as quentes — mistura atraso no peso')
+    }
   }
 
   if (lotteryId === 'lotofacil') {

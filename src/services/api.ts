@@ -825,11 +825,14 @@ export function calcFrequencies(
 
   let draws = 0
   for (const contest of dedupeContests(history)) {
-    const nums = contest.dezenas
-    if (!nums.length) continue
-    draws++
-    for (const n of nums) {
-      if (n >= min && n <= max) counts.set(n, (counts.get(n) ?? 0) + 1)
+    const drawSets = [contest.dezenas, contest.dezenas2].filter(
+      (arr): arr is number[] => Array.isArray(arr) && arr.length > 0,
+    )
+    for (const nums of drawSets) {
+      draws++
+      for (const n of nums) {
+        if (n >= min && n <= max) counts.set(n, (counts.get(n) ?? 0) + 1)
+      }
     }
   }
 
