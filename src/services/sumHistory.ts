@@ -23,13 +23,16 @@ export function calcSumRangeFromHistory(
   if (lotteryId === 'supersete' || !history.length) return null
 
   const cfg = LOTTERIES[lotteryId]
-  const rows = history
-    .map((c) => {
-      const dez = c.dezenas ?? []
-      if (!dez.length) return null
-      return { sum: dez.reduce((a, b) => a + b, 0), len: dez.length }
-    })
-    .filter((r): r is { sum: number; len: number } => !!r && r.sum > 0)
+  const rows: { sum: number; len: number }[] = []
+  for (const c of history) {
+    const drawSets =
+      lotteryId === 'duplasena' ? [c.dezenas, c.dezenas2] : [c.dezenas]
+    for (const dez of drawSets) {
+      if (!dez?.length) continue
+      const sum = dez.reduce((a, b) => a + b, 0)
+      if (sum > 0) rows.push({ sum, len: dez.length })
+    }
+  }
 
   if (rows.length < 3) return null
 

@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react'
 import { LOTTERIES } from '../data/lotteries'
 import { formatBRL, ticketUnitPrice } from '../data/pricing'
-import { buildCoveringWheel, suggestedWheelPoolSize } from '../services/coverage'
+import {
+  buildCoveringWheel,
+  suggestedWheelPoolSize,
+  wheelCoverageReport,
+  type WheelCoverage,
+} from '../services/coverage'
 import { defaultCoverHits } from '../services/probability'
 import type { FrequencyStat, GameFilters, LotteryId } from '../types/lottery'
 
@@ -17,6 +22,7 @@ export function CoverPanel({ lotteryId, filters, frequencies, onApply }: Props) 
   const defaultCover = defaultCoverHits(lotteryId)
   const [coverHits, setCoverHits] = useState(defaultCover)
   const [gamesCount, setGamesCount] = useState(Math.max(5, filters.gamesCount || 5))
+  const [report, setReport] = useState<WheelCoverage | null>(null)
 
   const poolSize = suggestedWheelPoolSize(lotteryId, filters.quantity)
   const pool = useMemo(() => {
@@ -46,6 +52,7 @@ export function CoverPanel({ lotteryId, filters, frequencies, onApply }: Props) 
       avoidPopular: filters.avoidPopular !== false,
       fixed: filters.fixed,
     })
+    setReport(wheelCoverageReport(pool, filters.quantity, coverHits, games))
     onApply(
       {
         selected: pool,
@@ -74,12 +81,13 @@ export function CoverPanel({ lotteryId, filters, frequencies, onApply }: Props) 
     <div className="section panel cover-panel themed-side">
       <div className="odds-head-line">
         <h3>Fechamento</h3>
-        <span className="odds-badge">cobertura</span>
+        <span className="odds-badge">creation</span>
       </div>
       <p className="boost-honest">
-        Cobertura <strong>condicional e aproximada</strong> (amostra gulosa, não wheel
-        exaustivo): vale se as {cfg.drawnCount} sorteadas estiverem na base de {pool.length}{' '}
-        dezenas. Filtros extras e sobreposição podem enfraquecer a garantia.
+        Cobertura <strong>condicional</strong>: se as {cfg.drawnCount} sorteadas estiverem todas na
+        base de {pool.length} dezenas, o lote cobre os blocos de {coverHits} dezenas da base. Com
+        poucos jogos a garantia completa normalmente não cabe no orçamento; o percentual mostra o
+        quanto do caminho foi coberto.
       </p>
 
       <label className="boost-budget-field">
@@ -157,6 +165,36 @@ export function CoverPanel({ lotteryId, filters, frequencies, onApply }: Props) 
       <button type="button" className="btn btn-primary budget-generate-btn" onClick={runCover}>
         Gerar fechamento ({gamesCount} jogos)
       </button>
+
+      {report && (
+        <div className="budget-live-card" role="status">
+          <div className="budget-live-grid">
+            <div>
+              <span>Cobertura</span>
+              <em>
+                {report.pct.toFixed(1)}% de {report.blocks.toLocaleString('pt-BR')} blocos
+              </em>
+            </div>
+            <div>
+              <span>Bloco</span>
+              <em>{report.t} dezenas</em>
+            </div>
+            <div>
+              <span>Sobreposição média</span>
+              <em>{report.avgShared.toFixed(1)} dezenas</em>
+            </div>
+            <div>
+              <span>Quase-duplicados</span>
+              <em>{report.nearDupPairs}</em>
+            </div>
+          </div>
+          <p className="boost-honest">
+            {report.fullGuarantee
+              ? `Garantia completa: se as sorteadas estiverem na base, algum jogo acerta ≥ ${report.t}.`
+              : 'Garantia parcial: aumente o lote para cobrir mais blocos (custo cresce linearmente).'}
+          </p>
+        </div>
+      )}
     </div>
   )
 }

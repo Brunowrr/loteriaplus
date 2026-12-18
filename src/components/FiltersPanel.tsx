@@ -376,7 +376,11 @@ export function FiltersPanel({
         {f.teams && (
           <div className="field full">
             <label>Time</label>
-            <select value={filters.team} onChange={(e) => onChange({ ...filters, team: e.target.value })}>
+            <select
+              value={filters.team ?? ''}
+              onChange={(e) => onChange({ ...filters, team: e.target.value || undefined })}
+            >
+              <option value="">Automático (varia no lote)</option>
               {TEAMS.map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -389,7 +393,11 @@ export function FiltersPanel({
         {f.months && (
           <div className="field full">
             <label>Mês</label>
-            <select value={filters.month} onChange={(e) => onChange({ ...filters, month: e.target.value })}>
+            <select
+              value={filters.month ?? ''}
+              onChange={(e) => onChange({ ...filters, month: e.target.value || undefined })}
+            >
+              <option value="">Automático (varia no lote)</option>
               {MONTHS.map((m) => (
                 <option key={m} value={m}>
                   {m}
